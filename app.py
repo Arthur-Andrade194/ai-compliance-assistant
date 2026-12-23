@@ -74,8 +74,8 @@ def create_document_chunks(pages):
     all_chunks = []
     current_article = None
     current_recital = None
-    article_heading = re.compile(r"^\\s*Article\\s+(\\d+[A-Za-z]?)\\s*$", re.IGNORECASE)
-    recital_heading = re.compile(r"^\\s*\\((\\d{1,3})\\)\\s*$")
+    article_heading = re.compile(r"^\s*Article\s+(\d+[A-Za-z]?)\s*$", re.IGNORECASE)
+    recital_heading = re.compile(r"^\s*\((\d{1,3})\)\s*$")
 
     for page_number, page_text in enumerate(pages, start=1):
         if not page_text.strip():
@@ -85,7 +85,7 @@ def create_document_chunks(pages):
         section_lines = []
 
         def save_section():
-            section_text = "\\n".join(section_lines).strip()
+            section_text = "\n".join(section_lines).strip()
             if section_text:
                 if current_article:
                     source_type = "article"
