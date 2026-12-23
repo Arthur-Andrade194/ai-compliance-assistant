@@ -16,14 +16,18 @@ MODEL = os.getenv("OPENAI_MODEL", "gpt-6-luna")
 API_KEY = os.getenv("OPENAI_API_KEY")
 
 SYSTEM_INSTRUCTIONS = """
-You are an AI Compliance Assistant.
-Help users understand regulatory and compliance topics clearly.
-The uploaded document may be extracted by the application, but it is not yet
-connected to the question-answering process. Do not claim that you have searched
-or relied on its contents.
-Do not invent legal citations or claim that a requirement appears in a specific
-article unless the source is provided in the conversation.
-Explain uncertainty and remind users that responses are informational, not legal advice.
+You are an AI Compliance Assistant helping users understand regulatory documents.
+Answer using only the supplied document excerpts as your factual source.
+If the excerpts do not contain enough information, say that the document excerpts
+provided do not allow you to answer confidently. Do not fill gaps with assumptions
+or outside knowledge.
+Cite supporting passages using their supplied PDF page references, for example
+[PDF page 32]. Mention an article number only when it is explicitly identifiable
+in the supplied excerpts. Do not invent article numbers, quotations, or citations.
+Respond in the same language as the user's question.
+Structure the answer clearly and explain relevant compliance implications where
+the excerpts support them.
+Remind users that the response is informational and is not legal advice.
 """
 
 CHUNK_SIZE = 1000
@@ -267,7 +271,7 @@ for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-question = st.chat_input("Ask a compliance question...")
+question = st.chat_input("Ask a question about your uploaded document...")
 
 if question:
     st.session_state.messages.append({"role": "user", "content": question})
@@ -277,23 +281,60 @@ if question:
 
     if not API_KEY:
         st.error("OpenAI API key is missing. Configure it in Render and redeploy.")
+    elif not st.session_state.document_embeddings:
+        st.warning("Upload a PDF, extract its text, and generate embeddings before asking questions.")
     else:
         try:
             client = OpenAI(api_key=API_KEY)
 
             with st.chat_message("assistant"):
-                with st.spinner("Generating response..."):
+                with st.spinner("Finding relevant passages and preparing an answer..."):
+                    retrieved_chunks = search_similar_chunks(
+                        client,
+                        question,
+                        st.session_state.document_chunks,
+                        st.session_state.document_embeddings,
+                        top_k=4,
+                    )
+
+                    context_parts = []
+                    for index, chunk in enumerate(retrieved_chunks, start=1):
+                        context_parts.append(
+                            f"[Source {index} | PDF page {chunk['page']} | "
+                            f"similarity {chunk['similarity']:.4f}]\\n"
+                            f"{chunk['text']}"
+                        )
+
+                    document_context = "\\n\\n".join(context_parts)
+                    user_prompt = (
+                        f"Uploaded document: {st.session_state.document_name}\\n\\n"
+                        f"Document excerpts:\\n{document_context}\\n\\n"
+                        f"User question: {question}\\n\\n"
+                        "Answer the question using the excerpts above. Include "
+                        "PDF page citations for the claims you make."
+                    )
+
                     response = client.responses.create(
                         model=MODEL,
                         instructions=SYSTEM_INSTRUCTIONS,
-                        input=st.session_state.messages,
+                        input=user_prompt,
                     )
                     answer = response.output_text
                     st.markdown(answer)
+
+                    with st.expander("Retrieved source passages"):
+                        for rank, chunk in enumerate(retrieved_chunks, start=1):
+                            st.markdown(
+                                f"**Source {rank} — PDF page {chunk['page']}**"
+                            )
+                            st.caption(
+                                f"Cosine similarity: {chunk['similarity']:.4f}"
+                            )
+                            st.write(chunk["text"])
 
             st.session_state.messages.append(
                 {"role": "assistant", "content": answer}
             )
 
         except Exception as error:
-            st.error(f"Could not generate a response: {error}")
+            st.error(f"Could not generate a document-based response: {error}")
