@@ -27,6 +27,8 @@ Explain uncertainty and remind users that responses are informational, not legal
 
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 150
+EMBEDDING_MODEL = "text-embedding-3-small"
+EMBEDDING_BATCH_SIZE = 64
 
 
 def split_text_into_chunks(text, page_number, chunk_size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
@@ -67,6 +69,24 @@ def create_document_chunks(pages):
     return all_chunks
 
 
+def generate_embeddings(client, chunks):
+    """Generate an embedding vector for each chunk, in batches."""
+    vectors = []
+
+    for start in range(0, len(chunks), EMBEDDING_BATCH_SIZE):
+        batch = chunks[start : start + EMBEDDING_BATCH_SIZE]
+        texts = [chunk["text"] for chunk in batch]
+
+        response = client.embeddings.create(
+            model=EMBEDDING_MODEL,
+            input=texts,
+        )
+
+        vectors.extend(item.embedding for item in response.data)
+
+    return vectors
+
+
 st.title("AI Compliance Assistant")
 st.caption("An AI-powered assistant for regulatory and compliance research.")
 
@@ -89,6 +109,9 @@ if "document_pages" not in st.session_state:
 
 if "document_chunks" not in st.session_state:
     st.session_state.document_chunks = []
+
+if "document_embeddings" not in st.session_state:
+    st.session_state.document_embeddings = []
 
 
 with st.expander("Regulatory document", expanded=True):
@@ -119,6 +142,7 @@ with st.expander("Regulatory document", expanded=True):
                     st.session_state.document_chunks = create_document_chunks(
                         extracted_pages
                     )
+                    st.session_state.document_embeddings = []
                     st.success("PDF text extracted and divided into chunks.")
 
             except Exception as error:
@@ -137,6 +161,31 @@ with st.expander("Regulatory document", expanded=True):
                     f"**Chunk {index} — PDF page {chunk['page']}**"
                 )
                 st.text(chunk["text"])
+
+        if API_KEY and st.button("Generate embeddings", type="primary"):
+            try:
+                client = OpenAI(api_key=API_KEY)
+                with st.spinner("Generating embeddings for the document..."):
+                    st.session_state.document_embeddings = generate_embeddings(
+                        client,
+                        st.session_state.document_chunks,
+                    )
+                st.success("Embeddings generated successfully.")
+            except Exception as error:
+                st.session_state.document_embeddings = []
+                st.error(f"Could not generate embeddings: {error}")
+
+        if st.session_state.document_embeddings:
+            vector_dimensions = len(st.session_state.document_embeddings[0])
+            st.write(
+                f"**Embeddings generated:** "
+                f"{len(st.session_state.document_embeddings):,}"
+            )
+            st.write(f"**Dimensions per embedding:** {vector_dimensions}")
+            st.caption(
+                "Each vector represents one text chunk. Vectors are currently "
+                "kept in session memory and are not permanently stored."
+            )
 
 
 
