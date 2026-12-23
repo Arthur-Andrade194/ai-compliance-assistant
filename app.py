@@ -25,6 +25,47 @@ article unless the source is provided in the conversation.
 Explain uncertainty and remind users that responses are informational, not legal advice.
 """
 
+CHUNK_SIZE = 1000
+CHUNK_OVERLAP = 150
+
+
+def split_text_into_chunks(text, page_number, chunk_size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
+    """Split one PDF page into overlapping text chunks."""
+    chunks = []
+    start = 0
+
+    while start < len(text):
+        end = min(start + chunk_size, len(text))
+        chunk_text = text[start:end].strip()
+
+        if chunk_text:
+            chunks.append(
+                {
+                    "text": chunk_text,
+                    "page": page_number,
+                }
+            )
+
+        if end == len(text):
+            break
+
+        start = end - overlap
+
+    return chunks
+
+
+def create_document_chunks(pages):
+    """Create page-aware chunks from a list of extracted PDF page texts."""
+    all_chunks = []
+
+    for page_number, page_text in enumerate(pages, start=1):
+        if page_text.strip():
+            all_chunks.extend(
+                split_text_into_chunks(page_text, page_number)
+            )
+
+    return all_chunks
+
 
 st.title("AI Compliance Assistant")
 st.caption("An AI-powered assistant for regulatory and compliance research.")
@@ -45,6 +86,9 @@ if "document_name" not in st.session_state:
 
 if "document_pages" not in st.session_state:
     st.session_state.document_pages = 0
+
+if "document_chunks" not in st.session_state:
+    st.session_state.document_chunks = []
 
 
 with st.expander("Regulatory document", expanded=True):
@@ -72,7 +116,10 @@ with st.expander("Regulatory document", expanded=True):
                     st.session_state.document_text = extracted_text
                     st.session_state.document_name = uploaded_file.name
                     st.session_state.document_pages = len(reader.pages)
-                    st.success("PDF text extracted successfully.")
+                    st.session_state.document_chunks = create_document_chunks(
+                        extracted_pages
+                    )
+                    st.success("PDF text extracted and divided into chunks.")
 
             except Exception as error:
                 st.error(f"Could not read this PDF: {error}")
@@ -81,8 +128,16 @@ with st.expander("Regulatory document", expanded=True):
         st.write(f"**Loaded:** {st.session_state.document_name}")
         st.write(f"**Pages:** {st.session_state.document_pages}")
         st.write(f"**Extracted characters:** {len(st.session_state.document_text):,}")
-        with st.expander("Preview extracted text"):
-            st.text(st.session_state.document_text[:4000])
+        st.write(f"**Chunks created:** {len(st.session_state.document_chunks):,}")
+        st.write("**Chunk settings:** 1,000 characters with 150-character overlap")
+
+        with st.expander("Preview first chunks"):
+            for index, chunk in enumerate(st.session_state.document_chunks[:3], start=1):
+                st.markdown(
+                    f"**Chunk {index} — PDF page {chunk['page']}**"
+                )
+                st.text(chunk["text"])
+
 
 
 if not API_KEY:
