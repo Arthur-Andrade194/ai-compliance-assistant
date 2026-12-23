@@ -1,5 +1,6 @@
 import os
 
+import numpy as np
 import streamlit as st
 from openai import OpenAI
 from pypdf import PdfReader
@@ -85,6 +86,41 @@ def generate_embeddings(client, chunks):
         vectors.extend(item.embedding for item in response.data)
 
     return vectors
+
+
+def search_similar_chunks(client, question, chunks, embeddings, top_k=4):
+    """Return the most semantically similar chunks using cosine similarity."""
+    question_response = client.embeddings.create(
+        model=EMBEDDING_MODEL,
+        input=[question],
+    )
+    question_vector = np.array(
+        question_response.data[0].embedding,
+        dtype=np.float32,
+    )
+
+    document_matrix = np.array(embeddings, dtype=np.float32)
+    dot_products = document_matrix @ question_vector
+    document_norms = np.linalg.norm(document_matrix, axis=1)
+    question_norm = np.linalg.norm(question_vector)
+
+    denominators = document_norms * question_norm
+    similarities = np.divide(
+        dot_products,
+        denominators,
+        out=np.zeros_like(dot_products),
+        where=denominators != 0,
+    )
+
+    best_indices = np.argsort(similarities)[::-1][:top_k]
+
+    return [
+        {
+            **chunks[index],
+            "similarity": float(similarities[index]),
+        }
+        for index in best_indices
+    ]
 
 
 st.title("AI Compliance Assistant")
@@ -186,6 +222,38 @@ with st.expander("Regulatory document", expanded=True):
                 "Each vector represents one text chunk. Vectors are currently "
                 "kept in session memory and are not permanently stored."
             )
+
+            st.subheader("Test semantic search")
+            search_question = st.text_input(
+                "Enter a question to search the document:",
+                key="semantic_search_question",
+            )
+
+            if st.button("Find relevant chunks") and search_question.strip():
+                try:
+                    client = OpenAI(api_key=API_KEY)
+                    with st.spinner("Searching the document..."):
+                        results = search_similar_chunks(
+                            client,
+                            search_question,
+                            st.session_state.document_chunks,
+                            st.session_state.document_embeddings,
+                            top_k=4,
+                        )
+
+                    st.success("Most relevant passages found.")
+                    for rank, result in enumerate(results, start=1):
+                        st.markdown(
+                            f"**Result {rank} — PDF page {result['page']}**"
+                        )
+                        st.caption(
+                            f"Cosine similarity: {result['similarity']:.4f}"
+                        )
+                        st.write(result["text"])
+                        st.divider()
+
+                except Exception as error:
+                    st.error(f"Could not search the document: {error}")
 
 
 
