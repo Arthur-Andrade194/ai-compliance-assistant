@@ -9,10 +9,10 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-import dora_index
+import search_index
 import usage_limits
-from citations import EUR_LEX_URL
 from conversation import recent_history
+from regulations import BY_KEY
 
 
 class ScriptedOpenAI:
@@ -47,7 +47,7 @@ class ScriptedOpenAI:
 
 
 @pytest.fixture
-def fake_openai(monkeypatch, index_path):
+def fake_openai(monkeypatch, index_dir):
     fake = ScriptedOpenAI()
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(openai, "OpenAI", lambda api_key: fake)
@@ -60,8 +60,9 @@ def fake_openai(monkeypatch, index_path):
 @pytest.fixture
 def chat(fake_openai):
     """The running app, driven like a browser."""
-    page = AppTest.from_file(str(dora_index.PROJECT_DIR / "app.py"), default_timeout=60).run()
+    page = AppTest.from_file(str(search_index.PROJECT_DIR / "app.py"), default_timeout=60).run()
     assert not page.exception and not page.error
+    page.pills[0].set_value(["dora"]).run()
     fake_openai.embedding_inputs.clear()  # drop the indexing calls
     return page
 
@@ -94,7 +95,7 @@ def test_first_question_sends_no_history(fake_openai, chat):
 def test_follow_up_uses_history_for_retrieval_and_answer(fake_openai, chat):
     first = "Requirements for testers for the carrying out of TLPT?"
     follow_up = "What about small firms?"
-    first_answer = "Testers must qualify [Article 27(1), PDF page 49]."
+    first_answer = "Testers must qualify [DORA Article 27(1)]."
     fake_openai.answers = [first_answer, "Second answer."]
 
     chat.chat_input[0].set_value(first).run()
@@ -112,14 +113,14 @@ def test_follow_up_uses_history_for_retrieval_and_answer(fake_openai, chat):
     prompt = sent[2]["content"]
     assert f"User question: {follow_up}" in prompt
     # Article 27 is about testers, which only the first question mentions.
-    assert "| Article 27 |" in prompt
-    sources = re.findall(r"\[Source \d+ .*?similarity [\d.]+\]\n.{80}", prompt, re.S)
+    assert "| DORA Article 27 (" in prompt
+    sources = re.findall(r"\[Source \d+ .*?\]\n.{80}", prompt, re.S)
     assert 3 <= len(sources) == len(set(sources)) <= 6
 
     # The first answer is still shown with its link after the rerun.
     shown = [markdown.value for markdown in chat.markdown]
     assert (
-        f"Testers must qualify [Article 27(1), PDF page 49]({EUR_LEX_URL}#art_27)." in shown
+        f"Testers must qualify [DORA Article 27(1)]({BY_KEY['dora'].articles_url}#art_27)." in shown
     )
 
 

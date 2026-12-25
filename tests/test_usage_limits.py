@@ -22,7 +22,7 @@ SETTINGS = (
 
 
 @pytest.fixture
-def fake_openai(monkeypatch, index_path):
+def fake_openai(monkeypatch, index_dir):
     """Replace the OpenAI client and record the calls made for questions."""
     fake = SimpleNamespace(searches=[], answers=[], status="completed", error=None)
 
