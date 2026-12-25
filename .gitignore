@@ -20,6 +20,7 @@ env/
 temp.pdf
 uploads/
 faiss_index/
+.index/
 
 # Operating system
 .DS_Store

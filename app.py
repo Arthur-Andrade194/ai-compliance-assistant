@@ -1,11 +1,11 @@
 import os
-import re
-from pathlib import Path
 
 import numpy as np
 import streamlit as st
 from openai import OpenAI
-from pypdf import PdfReader
+
+from citations import link_legal_references
+from dora_index import EMBEDDING_MODEL, load_or_build_index
 
 from usage_limits import UsageLimits, check_question
 
@@ -41,186 +41,11 @@ the excerpts support them.
 Remind users that the response is informational and is not legal advice.
 """
 
-CHUNK_SIZE = 1000
-CHUNK_OVERLAP = 150
-EMBEDDING_MODEL = "text-embedding-3-small"
-EMBEDDING_BATCH_SIZE = 64
-
-
-def split_text_into_chunks(text, page_number, source_reference, source_type,
-                           chunk_size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
-    """Split a text section into overlapping chunks with legal source metadata."""
-    chunks = []
-    start = 0
-
-    while start < len(text):
-        end = min(start + chunk_size, len(text))
-        chunk_text = text[start:end].strip()
-
-        if chunk_text:
-            chunks.append(
-                {
-                    "text": chunk_text,
-                    "page": page_number,
-                    "source_reference": source_reference,
-                    "source_type": source_type,
-                }
-            )
-
-        if end == len(text):
-            break
-
-        start = end - overlap
-
-    return chunks
-
-
-def create_document_chunks(pages):
-    """Create chunks while tracking Article and Recital headings across PDF pages."""
-    all_chunks = []
-    current_article = None
-    current_recital = None
-    last_recital = 0
-    article_heading = re.compile(r"^\s*Article\s+(\d+[A-Za-z]?)\s*$", re.IGNORECASE)
-    # The PDF puts the Recital text on the same line as its number, and page
-    # footnotes look identical: "(3) The ESRB..." vs "(3) Position of the...".
-    # Recitals are therefore only accepted in strict numerical order.
-    numbered_line = re.compile(r"^\s*\((\d{1,3})\)(?:\s|$)")
-    recitals_end = re.compile(r"^\s*HAVE ADOPTED THIS REGULATION")
-
-    for page_number, page_text in enumerate(pages, start=1):
-        if not page_text.strip():
-            continue
-
-        sections = []
-        section_lines = []
-        in_footnotes = False
-
-        def save_section():
-            section_text = "\n".join(section_lines).strip()
-            if section_text:
-                if current_article:
-                    source_type = "article"
-                    source_reference = f"Article {current_article}"
-                elif current_recital and not in_footnotes:
-                    source_type = "recital"
-                    source_reference = f"Recital {current_recital}"
-                else:
-                    source_type = "unidentified"
-                    source_reference = "Unidentified section"
-
-                sections.append(
-                    (section_text, source_reference, source_type)
-                )
-
-        for line in page_text.splitlines():
-            article_match = article_heading.match(line)
-            number_match = None
-            if current_article is None and not in_footnotes:
-                number_match = numbered_line.match(line)
-
-            if article_match:
-                save_section()
-                section_lines = []
-                current_article = article_match.group(1)
-                current_recital = None
-                section_lines.append(line)
-            elif number_match and int(number_match.group(1)) == last_recital + 1:
-                save_section()
-                section_lines = []
-                last_recital += 1
-                current_recital = str(last_recital)
-                section_lines.append(line)
-            elif number_match and current_recital:
-                # Out of sequence: the footnotes, which run to the end of the page.
-                save_section()
-                section_lines = [line]
-                in_footnotes = True
-            elif current_recital and recitals_end.match(line):
-                save_section()
-                section_lines = [line]
-                current_recital = None
-            else:
-                section_lines.append(line)
-
-        save_section()
-
-        for section_text, source_reference, source_type in sections:
-            all_chunks.extend(
-                split_text_into_chunks(
-                    section_text,
-                    page_number,
-                    source_reference,
-                    source_type,
-                )
-            )
-
-    return all_chunks
-
-
-def link_legal_references(answer):
-    """Turn identified Article/Recital citations into links to the official EUR-Lex text."""
-    eur_lex_url = "https://eur-lex.europa.eu/eli/reg/2022/2554/oj/eng"
-
-    return re.sub(
-        r"\[((?:Article|Recital)\s+\d+[A-Za-z]?),\s*(PDF page\s+\d+)\]",
-        lambda match: f"[{match.group(1)}, {match.group(2)}]({eur_lex_url})",
-        answer,
-    )
-
-
-def generate_embeddings(client, chunks):
-    """Generate an embedding vector for each chunk, in batches."""
-    vectors = []
-
-    for start in range(0, len(chunks), EMBEDDING_BATCH_SIZE):
-        batch = chunks[start : start + EMBEDDING_BATCH_SIZE]
-        texts = [chunk["text"] for chunk in batch]
-
-        response = client.embeddings.create(
-            model=EMBEDDING_MODEL,
-            input=texts,
-        )
-
-        vectors.extend(item.embedding for item in response.data)
-
-    return vectors
-
 
 @st.cache_resource(show_spinner=False)
 def load_dora_index():
-    """Load the DORA PDF from the repository and prepare its searchable index."""
-    pdf_path = Path(__file__).resolve().parent / "documents" / "DORA.pdf"
-
-    if not pdf_path.is_file():
-        raise FileNotFoundError(
-            "DORA PDF not found. Make sure documents/DORA.pdf is committed to GitHub."
-        )
-
-    if pdf_path.stat().st_size == 0:
-        raise ValueError("The DORA PDF file is empty.")
-
-    with pdf_path.open("rb") as pdf_file:
-        reader = PdfReader(pdf_file)
-        pages = [page.extract_text() or "" for page in reader.pages]
-        document_pages = len(reader.pages)
-
-    if not any(page.strip() for page in pages):
-        raise ValueError("The official DORA PDF contains no extractable text.")
-
-    chunks = create_document_chunks(pages)
-    if not chunks:
-        raise ValueError("No text chunks could be created from the DORA PDF.")
-
-    client = OpenAI(api_key=API_KEY)
-    embeddings = generate_embeddings(client, chunks)
-
-    return {
-        "document_name": "Regulation (EU) 2022/2554 (DORA)",
-        "document_pages": document_pages,
-        "document_chunks": chunks,
-        "document_embeddings": embeddings,
-    }
+    """Load the saved DORA index, or build it if there is none that fits."""
+    return load_or_build_index(OpenAI(api_key=API_KEY))
 
 
 def search_similar_chunks(client, question, chunks, embeddings, top_k=4):
@@ -299,7 +124,8 @@ with st.expander("About the indexed document"):
     st.write("**Chunk settings:** 1,000 characters with 150-character overlap")
     st.caption(
         "The PDF is loaded from the documents/DORA.pdf file in the GitHub repository. "
-        "The index is cached in memory for this running app instance."
+        "The index is saved to disk and rebuilt only when the document, "
+        "chunking or embedding model changes."
     )
 
 for message in st.session_state.messages:
