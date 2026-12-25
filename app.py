@@ -283,7 +283,7 @@ for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-question = st.chat_input("Ask a question about your uploaded document...")
+question = st.chat_input("Ask a question about DORA...")
 
 if question:
     st.session_state.messages.append({"role": "user", "content": question})
@@ -291,62 +291,59 @@ if question:
     with st.chat_message("user"):
         st.markdown(question)
 
-    if not API_KEY:
-        st.error("OpenAI API key is missing. Configure it in Render and redeploy.")
-    else:
-        try:
-            client = OpenAI(api_key=API_KEY)
+    try:
+        client = OpenAI(api_key=API_KEY)
 
-            with st.chat_message("assistant"):
-                with st.spinner("Finding relevant passages and preparing an answer..."):
-                    retrieved_chunks = search_similar_chunks(
-                        client,
-                        question,
-                        dora_index["document_chunks"],
-                        dora_index["document_embeddings"],
-                        top_k=4,
+        with st.chat_message("assistant"):
+            with st.spinner("Finding relevant passages and preparing an answer..."):
+                retrieved_chunks = search_similar_chunks(
+                    client,
+                    question,
+                    dora_index["document_chunks"],
+                    dora_index["document_embeddings"],
+                    top_k=4,
+                )
+
+                context_parts = []
+                for index, chunk in enumerate(retrieved_chunks, start=1):
+                    context_parts.append(
+                        f"[Source {index} | {chunk['source_reference']} | "
+                        f"PDF page {chunk['page']} | "
+                        f"similarity {chunk['similarity']:.4f}]\\n"
+                        f"{chunk['text']}"
                     )
 
-                    context_parts = []
-                    for index, chunk in enumerate(retrieved_chunks, start=1):
-                        context_parts.append(
-                            f"[Source {index} | {chunk['source_reference']} | "
-                            f"PDF page {chunk['page']} | "
-                            f"similarity {chunk['similarity']:.4f}]\\n"
-                            f"{chunk['text']}"
+                document_context = "\\n\\n".join(context_parts)
+                user_prompt = (
+                    f"Uploaded document: {dora_index['document_name']}\\n\\n"
+                    f"Document excerpts:\\n{document_context}\\n\\n"
+                    f"User question: {question}\\n\\n"
+                    "Answer using the excerpts above. Cite each legal claim with the "
+                    "provided Article or Recital reference and PDF page. "
+                    "Do not guess a legal reference."
+                )
+
+                response = client.responses.create(
+                    model=MODEL,
+                    instructions=SYSTEM_INSTRUCTIONS,
+                    input=user_prompt,
+                )
+                answer = link_legal_references(response.output_text)
+                st.markdown(answer)
+
+                with st.expander("Retrieved source passages"):
+                    for rank, chunk in enumerate(retrieved_chunks, start=1):
+                        st.markdown(
+                            f"**Source {rank} — {chunk['source_reference']} — PDF page {chunk['page']}**"
                         )
+                        st.caption(
+                            f"Cosine similarity: {chunk['similarity']:.4f}"
+                        )
+                        st.write(chunk["text"])
 
-                    document_context = "\\n\\n".join(context_parts)
-                    user_prompt = (
-                        f"Uploaded document: {dora_index['document_name']}\\n\\n"
-                        f"Document excerpts:\\n{document_context}\\n\\n"
-                        f"User question: {question}\\n\\n"
-                        "Answer using the excerpts above. Cite each legal claim with the "
-                        "provided Article or Recital reference and PDF page. "
-                        "Do not guess a legal reference."
-                    )
-
-                    response = client.responses.create(
-                        model=MODEL,
-                        instructions=SYSTEM_INSTRUCTIONS,
-                        input=user_prompt,
-                    )
-                    answer = link_legal_references(response.output_text)
-                    st.markdown(answer)
-
-                    with st.expander("Retrieved source passages"):
-                        for rank, chunk in enumerate(retrieved_chunks, start=1):
-                            st.markdown(
-                                f"**Source {rank} — {chunk['source_reference']} — PDF page {chunk['page']}**"
-                            )
-                            st.caption(
-                                f"Cosine similarity: {chunk['similarity']:.4f}"
-                            )
-                            st.write(chunk["text"])
-
-            st.session_state.messages.append(
-                {"role": "assistant", "content": answer}
-            )
+        st.session_state.messages.append(
+            {"role": "assistant", "content": answer}
+        )
 
         except Exception as error:
             st.error(f"Could not generate a document-based response: {error}")
