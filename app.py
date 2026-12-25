@@ -1,7 +1,6 @@
 import os
 import re
-import urllib.request
-from io import BytesIO
+from pathlib import Path
 
 import numpy as np
 import streamlit as st
@@ -169,20 +168,19 @@ def generate_embeddings(client, chunks):
 
 @st.cache_resource(show_spinner=False)
 def load_dora_index():
-    """Download the official DORA PDF and prepare its searchable index once per app instance."""
-    pdf_url = (
-        "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/"
-        "?uri=CELEX:32022R2554"
-    )
-    request = urllib.request.Request(
-        pdf_url,
-        headers={"User-Agent": "AI-Compliance-Assistant/1.0"},
-    )
+    """Load the DORA PDF from the repository and prepare its searchable index."""
+    pdf_path = Path(__file__).resolve().parent / "documents" / "DORA.pdf"
 
-    with urllib.request.urlopen(request, timeout=60) as response:
-        pdf_bytes = response.read()
+    if not pdf_path.is_file():
+        raise FileNotFoundError(
+            "DORA PDF not found. Make sure documents/DORA.pdf is committed to GitHub."
+        )
 
-    reader = PdfReader(BytesIO(pdf_bytes))
+    if pdf_path.stat().st_size == 0:
+        raise ValueError("The DORA PDF file is empty.")
+
+    with pdf_path.open("rb") as pdf_file:
+        reader = PdfReader(pdf_file)
     pages = [page.extract_text() or "" for page in reader.pages]
 
     if not any(page.strip() for page in pages):
@@ -275,7 +273,7 @@ with st.expander("About the indexed document"):
     st.write(f"**Text chunks:** {len(dora_index['document_chunks']):,}")
     st.write("**Chunk settings:** 1,000 characters with 150-character overlap")
     st.caption(
-        "The document is downloaded from EUR-Lex and indexed automatically. "
+        "The PDF is loaded from the documents/DORA.pdf file in the GitHub repository. "
         "The index is cached in memory for this running app instance."
     )
 
@@ -315,7 +313,7 @@ if question:
 
                 document_context = "\n\n".join(context_parts)
                 user_prompt = (
-                    f"Uploaded document: {dora_index['document_name']}\n\n"
+                    f"Regulation: {dora_index['document_name']}\n\n"
                     f"Document excerpts:\n{document_context}\n\n"
                     f"User question: {question}\n\n"
                     "Answer using the excerpts above. Cite each legal claim with the "
