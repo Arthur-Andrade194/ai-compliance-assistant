@@ -1,4 +1,4 @@
-"""Build the DORA index ahead of time, so the app starts without embedding the PDF.
+"""Build the search indexes ahead of time, so the app starts without embedding anything.
 
 Run this as part of the deploy build: python build_index.py
 """
@@ -7,22 +7,24 @@ import os
 
 from openai import OpenAI
 
-import dora_index
+import search_index
+from regulations import REGULATIONS
 
 
 def main():
-    index = dora_index.load_or_build_index(
-        OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-    )
+    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
-    if not dora_index.INDEX_PATH.is_file():
-        raise SystemExit(f"The index was not saved to {dora_index.INDEX_PATH}.")
+    for regulation in REGULATIONS:
+        index = search_index.load_or_build_index(client, regulation)
+        path = search_index.index_path(regulation)
+        if not path.is_file():
+            raise SystemExit(f"The index was not saved to {path}.")
 
-    action = "Reused" if index["reused"] else "Built"
-    print(
-        f"{action} the DORA index: {len(index['document_chunks'])} chunks, "
-        f"{dora_index.INDEX_PATH}"
-    )
+        action = "Reused" if index["reused"] else "Built"
+        print(
+            f"{action} the {regulation.label} index: "
+            f"{len(index['document_chunks'])} chunks, {path}"
+        )
 
 
 if __name__ == "__main__":

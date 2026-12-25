@@ -2,15 +2,17 @@ from types import SimpleNamespace
 
 import pytest
 
-import dora_index
+import search_index
+from regulations import REGULATIONS
 
 
 class FakeOpenAI:
-    """Stands in for the OpenAI client and records what it was asked to embed."""
+    """Stands in for the OpenAI client and records what it was asked."""
 
     def __init__(self, answer=""):
         self.answer = answer
         self.embedded_texts = []
+        self.requests = []
         self.embeddings = SimpleNamespace(create=self._embed)
         self.responses = SimpleNamespace(create=self._respond)
 
@@ -22,6 +24,7 @@ class FakeOpenAI:
         )
 
     def _respond(self, **kwargs):
+        self.requests.append(kwargs)
         return SimpleNamespace(output_text=self.answer, status="completed")
 
 
@@ -31,14 +34,16 @@ def no_real_api_key(monkeypatch):
 
 
 @pytest.fixture
-def index_path(tmp_path, monkeypatch):
-    path = tmp_path / "index" / "dora.npz"
-    monkeypatch.setattr(dora_index, "INDEX_PATH", path)
+def index_dir(tmp_path, monkeypatch):
+    path = tmp_path / "index"
+    monkeypatch.setattr(search_index, "INDEX_DIR", path)
     return path
 
 
 @pytest.fixture(scope="session")
-def dora_chunks():
-    return dora_index.create_document_chunks(
-        dora_index.read_pdf_pages(dora_index.PDF_PATH)
-    )
+def all_chunks():
+    """The chunks of each regulation, by its key."""
+    return {
+        regulation.key: search_index.create_document_chunks(regulation)
+        for regulation in REGULATIONS
+    }

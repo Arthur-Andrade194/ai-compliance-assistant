@@ -1,25 +1,45 @@
 # AI Compliance Assistant
 
-An educational AI assistant for regulatory and compliance research, currently focused on the Digital Operational Resilience Act (DORA).
+An educational AI assistant for regulatory and compliance research. It answers questions about DORA, the GDPR, NIS2 and the EU AI Act, and links every citation to the official text.
 
 ## Current functionality
 
 The app uses a Retrieval-Augmented Generation (RAG) pipeline:
 
-1. Loads the English DORA regulation (Regulation (EU) 2022/2554) from `documents/DORA.pdf`, which is stored in this repository.
-2. Extracts the PDF text and divides it into overlapping chunks.
-3. Generates embeddings using OpenAI's `text-embedding-3-small`.
-4. Retrieves the most relevant passages for each user question using cosine similarity: four for a first question, up to six for a follow-up, which is also searched together with the earlier questions.
-5. Generates an answer grounded in the retrieved passages using the OpenAI Responses API. The last three exchanges are included, shortened, so follow-up questions keep their context.
-6. Displays legal references with links to the cited Article or Recital in the official EUR-Lex document. A paragraph reference such as Article 6(1) links to its Article.
+1. The visitor selects which regulations to search. All four are selected at first.
+2. The app finds the most relevant passages in each selected regulation, using OpenAI's `text-embedding-3-small` and cosine similarity: four passages with one regulation selected, three from each with several. A follow-up is also searched together with the earlier questions.
+3. It generates an answer from those passages using the OpenAI Responses API. The last three exchanges are included, shortened, so follow-up questions keep their context.
+4. Each citation names its regulation, such as GDPR Article 33(1), and links to that Article, Recital or Annex on EUR-Lex. A paragraph reference links to its Article.
 
-Users can open the app and ask questions directly. No PDF upload or manual indexing steps are required.
+## Official sources
+
+All texts come from the Publications Office of the European Union, which also supplies EUR-Lex. Amendment status was checked on EUR-Lex on 25 December 2026.
+
+| Regulation | Articles and Annexes | Recitals | Amended? |
+| --- | --- | --- | --- |
+| DORA, Regulation (EU) 2022/2554 | Official Journal, `32022R2554` | `32022R2554` | No |
+| GDPR, Regulation (EU) 2016/679 | Consolidated 4 May 2016, `02016R0679-20160504` | `32016R0679` | No, corrected in 2018 |
+| NIS2, Directive (EU) 2022/2555 | Consolidated 27 December 2022, `02022L2555-20221227` | `32022L2555` | No, corrected in 2023 |
+| AI Act, Regulation (EU) 2024/1689 | Consolidated 27 July 2026, `02024R1689-20260727` | `32024R1689` | Yes, by Regulation (EU) 2026/1744, included |
+
+- Consolidated texts include later amendments and corrections. They are documentation without legal effect: only the Official Journal is authentic.
+- Consolidated texts leave out the Recitals, so those come from the Official Journal. The 2018 correction to GDPR Recital 71 is applied by `fetch_regulations.py`. The AI Act Recitals are the original ones from 2024, and the Recitals of the amending Regulation are not included.
+- NIS2 is a directive. The national laws that implement it are not included.
+
+`documents/*.json` holds the texts, split into Articles, Recitals and Annexes, with the source address and checksum of each download. To update a text, change its version in `regulations.py`, then run:
+
+```bash
+pip install -r requirements-dev.txt
+python fetch_regulations.py
+```
+
+The app does not detect new amendments by itself.
 
 ## Saved search index
 
-The embeddings are saved in `.index/dora.npz`, which is not committed to Git. A later start reads that file instead of paying OpenAI to embed the PDF again. The app embeds the PDF again only when the text chunks or the embedding model change, which covers a new PDF, new chunk settings and changes to the chunking code. A missing or damaged file is rebuilt automatically.
+The embeddings are saved in `.index/`, one file per regulation, which is not committed to Git. A later start reads those files instead of paying OpenAI to embed the texts again. A regulation is embedded again only when its text chunks or the embedding model change. A missing or damaged file is rebuilt automatically.
 
-`python build_index.py` creates the file ahead of time.
+`python build_index.py` creates the files ahead of time. Embedding all four regulations takes about 435,000 tokens (estimated at four characters per token), or about $0.01 at $0.02 per million tokens.
 
 ## Technology
 
@@ -27,7 +47,7 @@ The embeddings are saved in `.index/dora.npz`, which is not committed to Git. A 
 - Streamlit
 - OpenAI Responses API
 - OpenAI Embeddings API (`text-embedding-3-small`)
-- pypdf for PDF text extraction
+- lxml for extracting the official texts (development only)
 - NumPy for cosine similarity search
 
 ## Run locally
@@ -76,9 +96,9 @@ Add these environment variables in Render:
 - `OPENAI_API_KEY`: your OpenAI API key
 - `OPENAI_MODEL`: the model name supported by your OpenAI API account
 
-The build command creates the search index because Render's default filesystem is ephemeral: a file that the running app writes is lost when the service restarts or, on the free plan, spins down. Files created by the build are part of the deployed app, so every start finds the index. This needs no persistent disk, which the free plan does not offer. Each deploy may embed the PDF once. If the build cannot create the index, the deploy fails and the previous version keeps running.
+The build command creates the search indexes because Render's default filesystem is ephemeral: a file that the running app writes is lost when the service restarts or, on the free plan, spins down. Files created by the build are part of the deployed app, so every start finds them. This needs no persistent disk, which the free plan does not offer. Each deploy may embed the regulations once. If the build cannot create the indexes, the deploy fails and the previous version keeps running.
 
-With the old build command the app still works, but it embeds the PDF again after each restart.
+With the old build command the app still works, but it embeds all the regulations again after each restart, which makes the first page load slower.
 
 Never commit a real API key to GitHub.
 
@@ -101,7 +121,7 @@ What these limits do not protect against:
 - **Several instances.** Each running instance has its own daily count.
 - **New sessions.** Reloading the page starts a new session. Only the daily limit applies across sessions.
 - **One visitor using up the day.** Visitors are not identified, so one person can use the whole daily limit.
-- **Indexing.** The app embeds the DORA PDF after each restart, and again on page loads while indexing keeps failing. These calls are not counted.
+- **Indexing.** Without indexes from the build, the app embeds the regulations after each restart, and again on page loads while indexing keeps failing. These calls are not counted.
 - **Other uses of the API key.** Only questions asked in this app are counted.
 
 For a cap that survives all of these, set a [hard spend limit](https://developers.openai.com/api/docs/guides/spend-limits) in your OpenAI account. A spend alert only notifies you and does not stop requests.
@@ -117,10 +137,10 @@ python -m pytest
 
 ## Roadmap
 
-1. Improve legal Article and Recital detection and citation accuracy.
-2. Add more regulations, such as GDPR, NIS2, and the EU AI Act.
+1. Compare how several regulations treat the same event, such as incident notification.
+2. Measure answer quality with a set of checked questions.
 3. Add security controls and deployment hardening.
 
 ## Important notice
 
-This project is an educational proof of concept. Its outputs are informational and do not constitute legal advice or a formal compliance assessment. The current version uses the English DORA PDF published on EUR-Lex and stored at `documents/DORA.pdf` in this repository. Do not rely on the assistant as a substitute for checking the official regulation.
+This project is an educational proof of concept. Its outputs are informational and do not constitute legal advice or a formal compliance assessment. It uses the English texts listed under [Official sources](#official-sources). Do not rely on the assistant as a substitute for checking the official text.
