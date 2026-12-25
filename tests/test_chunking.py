@@ -1,5 +1,3 @@
-import pytest
-
 from dora_index import create_document_chunks, split_text_into_chunks
 
 
@@ -63,9 +61,27 @@ def test_recital_number_on_its_own_line_is_detected():
     assert {chunk["source_type"] for chunk in chunks} == {"recital"}
 
 
+def test_recital_text_on_the_same_line_as_its_number_is_detected():
+    pages = ["Whereas:\n(1) First recital\n(2) Second recital"]
+    assert references(pages) == [
+        ("Unidentified section", 1),
+        ("Recital 1", 1),
+        ("Recital 2", 1),
+    ]
+
+
+def test_footnotes_are_not_recitals():
+    pages = ["(1) First recital\n(1) OJ C 343, 26.8.2021", "(2) Second recital"]
+    assert references(pages) == [
+        ("Recital 1", 1),
+        ("Unidentified section", 1),
+        ("Recital 2", 2),
+    ]
+
+
 def test_numbered_points_inside_an_article_are_not_recitals():
-    page = "(9)\nLast recital\nArticle 3\nDefinitions\n(1)\nfirst definition"
-    assert references([page]) == [("Recital 9", 1), ("Article 3", 1)]
+    page = "(1)\nLast recital\nArticle 3\nDefinitions\n(1)\nfirst definition"
+    assert references([page]) == [("Recital 1", 1), ("Article 3", 1)]
 
 
 def test_every_article_in_the_dora_pdf_is_detected(dora_chunks):
@@ -73,10 +89,6 @@ def test_every_article_in_the_dora_pdf_is_detected(dora_chunks):
     assert found == {f"Article {number}" for number in range(1, 65)}
 
 
-@pytest.mark.xfail(
-    reason="Known gap: the PDF puts '(1)' on the same line as the recital text, "
-    "so no Recital is detected. Remove this marker once that is fixed."
-)
 def test_every_recital_in_the_dora_pdf_is_detected(dora_chunks):
     found = {c["source_reference"] for c in dora_chunks if c["source_type"] == "recital"}
     assert found == {f"Recital {number}" for number in range(1, 107)}

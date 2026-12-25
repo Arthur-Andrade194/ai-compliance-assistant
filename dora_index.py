@@ -60,8 +60,13 @@ def create_document_chunks(pages):
     all_chunks = []
     current_article = None
     current_recital = None
+    last_recital = 0
     article_heading = re.compile(r"^\s*Article\s+(\d+[A-Za-z]?)\s*$", re.IGNORECASE)
-    recital_heading = re.compile(r"^\s*\((\d{1,3})\)\s*$")
+    # The PDF puts the Recital text on the same line as its number, and page
+    # footnotes look identical: "(3) The ESRB..." vs "(3) Position of the...".
+    # Recitals are therefore only accepted in strict numerical order.
+    numbered_line = re.compile(r"^\s*\((\d{1,3})\)(?:\s|$)")
+    recitals_end = re.compile(r"^\s*HAVE ADOPTED THIS REGULATION")
 
     for page_number, page_text in enumerate(pages, start=1):
         if not page_text.strip():
@@ -69,6 +74,7 @@ def create_document_chunks(pages):
 
         sections = []
         section_lines = []
+        in_footnotes = False
 
         def save_section():
             section_text = "\n".join(section_lines).strip()
@@ -76,7 +82,7 @@ def create_document_chunks(pages):
                 if current_article:
                     source_type = "article"
                     source_reference = f"Article {current_article}"
-                elif current_recital:
+                elif current_recital and not in_footnotes:
                     source_type = "recital"
                     source_reference = f"Recital {current_recital}"
                 else:
@@ -89,7 +95,9 @@ def create_document_chunks(pages):
 
         for line in page_text.splitlines():
             article_match = article_heading.match(line)
-            recital_match = recital_heading.match(line)
+            number_match = None
+            if current_article is None and not in_footnotes:
+                number_match = numbered_line.match(line)
 
             if article_match:
                 save_section()
@@ -97,11 +105,21 @@ def create_document_chunks(pages):
                 current_article = article_match.group(1)
                 current_recital = None
                 section_lines.append(line)
-            elif recital_match and current_article is None:
+            elif number_match and int(number_match.group(1)) == last_recital + 1:
                 save_section()
                 section_lines = []
-                current_recital = recital_match.group(1)
+                last_recital += 1
+                current_recital = str(last_recital)
                 section_lines.append(line)
+            elif number_match and current_recital:
+                # Out of sequence: the footnotes, which run to the end of the page.
+                save_section()
+                section_lines = [line]
+                in_footnotes = True
+            elif current_recital and recitals_end.match(line):
+                save_section()
+                section_lines = [line]
+                current_recital = None
             else:
                 section_lines.append(line)
 
