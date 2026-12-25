@@ -15,7 +15,11 @@ The app uses a Retrieval-Augmented Generation (RAG) pipeline:
 
 Users can open the app and ask questions directly. No PDF upload or manual indexing steps are required.
 
-The DORA document and its embeddings are cached in memory for the lifetime of the running Streamlit app instance. If the Render service restarts or the cache is cleared, the app reads the PDF from the repository and indexes it again. Persistent precomputed vector storage is a future improvement.
+## Saved search index
+
+The embeddings are saved in `.index/dora.npz`, which is not committed to Git. A later start reads that file instead of paying OpenAI to embed the PDF again. The app embeds the PDF again only when the text chunks or the embedding model change, which covers a new PDF, new chunk settings and changes to the chunking code. A missing or damaged file is rebuilt automatically.
+
+`python build_index.py` creates the file ahead of time.
 
 ## Technology
 
@@ -48,6 +52,15 @@ The DORA document and its embeddings are cached in memory for the lifetime of th
    streamlit run app.py
    ```
 
+## Run the tests
+
+The tests use a fake OpenAI client, so they need no API key. GitHub Actions runs them on every pull request.
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
 ## Deploy on Render
 
 Create a **Web Service** connected to this GitHub repository.
@@ -55,7 +68,7 @@ Create a **Web Service** connected to this GitHub repository.
 Use these settings:
 
 - **Runtime:** Python
-- **Build command:** `pip install -r requirements.txt`
+- **Build command:** `pip install -r requirements.txt && python build_index.py`
 - **Start command:** `streamlit run app.py --server.port $PORT --server.address 0.0.0.0`
 
 Add these environment variables in Render:
@@ -63,14 +76,17 @@ Add these environment variables in Render:
 - `OPENAI_API_KEY`: your OpenAI API key
 - `OPENAI_MODEL`: the model name supported by your OpenAI API account
 
+The build command creates the search index because Render's default filesystem is ephemeral: a file that the running app writes is lost when the service restarts or, on the free plan, spins down. Files created by the build are part of the deployed app, so every start finds the index. This needs no persistent disk, which the free plan does not offer. Each deploy may embed the PDF once. If the build cannot create the index, the deploy fails and the previous version keeps running.
+
+With the old build command the app still works, but it embeds the PDF again after each restart.
+
 Never commit a real API key to GitHub.
 
 ## Roadmap
 
 1. Improve legal Article and Recital detection and citation accuracy.
-2. Persist precomputed chunks and embeddings so they do not need to be regenerated after restarts.
-3. Add more regulations, such as GDPR, NIS2, and the EU AI Act.
-4. Add tests, security controls, and deployment hardening.
+2. Add more regulations, such as GDPR, NIS2, and the EU AI Act.
+3. Add security controls and deployment hardening.
 
 ## Important notice
 
