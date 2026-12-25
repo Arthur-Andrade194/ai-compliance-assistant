@@ -309,15 +309,15 @@ if question:
                     context_parts.append(
                         f"[Source {index} | {chunk['source_reference']} | "
                         f"PDF page {chunk['page']} | "
-                        f"similarity {chunk['similarity']:.4f}]\\n"
+                        f"similarity {chunk['similarity']:.4f}]\n"
                         f"{chunk['text']}"
                     )
 
-                document_context = "\\n\\n".join(context_parts)
+                document_context = "\n\n".join(context_parts)
                 user_prompt = (
-                    f"Uploaded document: {dora_index['document_name']}\\n\\n"
-                    f"Document excerpts:\\n{document_context}\\n\\n"
-                    f"User question: {question}\\n\\n"
+                    f"Uploaded document: {dora_index['document_name']}\n\n"
+                    f"Document excerpts:\n{document_context}\n\n"
+                    f"User question: {question}\n\n"
                     "Answer using the excerpts above. Cite each legal claim with the "
                     "provided Article or Recital reference and PDF page. "
                     "Do not guess a legal reference."
