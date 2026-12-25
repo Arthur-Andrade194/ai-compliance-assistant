@@ -65,6 +65,39 @@ Add these environment variables in Render:
 
 Never commit a real API key to GitHub.
 
+## Usage limits
+
+The app has no login, so these limits restrict how much visitors can spend on OpenAI. Each one is an optional environment variable, read when the app starts:
+
+| Variable | Default | What it limits |
+| --- | --- | --- |
+| `MAX_QUESTIONS_PER_SESSION` | 10 | Questions per browser session |
+| `MAX_QUESTIONS_PER_DAY` | 100 | Questions per day from all visitors together, reset at midnight UTC |
+| `MAX_QUESTION_CHARS` | 500 | Characters in one question |
+| `MAX_OUTPUT_TOKENS` | 4000 | Tokens OpenAI may generate per answer, including reasoning tokens |
+
+Setting either question limit to `0` stops all questions. An invalid value falls back to the default. A question counts as soon as it is accepted, even if the answer then fails.
+
+What these limits do not protect against:
+
+- **Restarts.** The counters are in memory, so a restart, redeploy, or Render spin-down resets the daily count.
+- **Several instances.** Each running instance has its own daily count.
+- **New sessions.** Reloading the page starts a new session. Only the daily limit applies across sessions.
+- **One visitor using up the day.** Visitors are not identified, so one person can use the whole daily limit.
+- **Indexing.** The app embeds the DORA PDF after each restart, and again on page loads while indexing keeps failing. These calls are not counted.
+- **Other uses of the API key.** Only questions asked in this app are counted.
+
+For a cap that survives all of these, set a [hard spend limit](https://developers.openai.com/api/docs/guides/spend-limits) in your OpenAI account. A spend alert only notifies you and does not stop requests.
+
+## Run the tests
+
+The tests use a fake OpenAI client, so they need no API key and cost nothing:
+
+```bash
+pip install -r requirements.txt pytest
+python -m pytest
+```
+
 ## Roadmap
 
 1. Improve legal Article and Recital detection and citation accuracy.
