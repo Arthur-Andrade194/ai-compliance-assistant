@@ -85,25 +85,21 @@ daily_counter = DailyCounter()
 def check_question(question, session_count, limits, counter=daily_counter):
     """Return why a question is refused, or None if it is accepted.
 
+    The reason is the name of a text in translations.py with the values it needs.
+
     An accepted question is counted towards the daily limit straight away, before
     OpenAI is called, so failed or interrupted answers count too.
     """
     if len(question) > limits.question_chars:
-        return (
-            f"Your question is {len(question):,} characters long. "
-            f"The maximum is {limits.question_chars:,}. Please shorten it and try again."
-        )
+        return "question_too_long", {
+            "length": len(question),
+            "maximum": limits.question_chars,
+        }
 
     if session_count >= limits.questions_per_session:
-        return (
-            "You have reached the limit of "
-            f"{limits.questions_per_session:,} questions for this session."
-        )
+        return "session_limit", {"maximum": limits.questions_per_session}
 
     if not counter.try_acquire(limits.questions_per_day):
-        return (
-            "The assistant has reached its daily question limit for all visitors. "
-            "Please come back after midnight UTC."
-        )
+        return "daily_limit", {}
 
     return None

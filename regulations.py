@@ -1,6 +1,8 @@
 """The regulations the assistant knows, and where their official text comes from.
 
-The texts in documents/*.json are created by fetch_regulations.py. This module does
+Each language has its own entries, because the official editions differ in more than
+their words: they have their own corrections, and not every consolidated version exists
+in every language. The texts in documents/<language>/*.json are created by fetch_regulations.py. This module does
 not import Streamlit, so the build script and the tests can use it.
 """
 
@@ -12,10 +14,19 @@ from pathlib import Path
 DOCUMENTS_DIR = Path(__file__).resolve().parent / "documents"
 EUR_LEX = "https://eur-lex.europa.eu/eli"
 
+# How each language names the kinds of provision in a citation.
+KIND_NAMES = {
+    "en": {"Article": "Article", "Recital": "Recital", "Annex": "Annex"},
+    "es": {"Article": "artículo", "Recital": "considerando", "Annex": "anexo"},
+}
+# Articles added by an amendment are numbered "4a" in English and "4 bis" in Spanish.
+SPANISH_SUFFIXES = {"a": "bis", "b": "ter", "c": "quater", "d": "quinquies"}
+
 
 @dataclass(frozen=True)
 class Regulation:
-    key: str  # file name of the text and of the saved index
+    language: str
+    key: str  # file name of the text and of the saved index, the same in all languages
     label: str  # short name, used in citations
     name: str
     topic: str
@@ -32,12 +43,22 @@ class Regulation:
 
     @property
     def document_path(self):
-        return DOCUMENTS_DIR / f"{self.key}.json"
+        return DOCUMENTS_DIR / self.language / f"{self.key}.json"
+
+    def reference(self, kind, number):
+        """Return the citation of a provision, such as "GDPR Article 33".
+
+        The number is the one in the stored text, which is the English form.
+        """
+        if self.language == "es" and number[-1] in SPANISH_SUFFIXES:
+            number = f"{number[:-1]} {SPANISH_SUFFIXES[number[-1]]}"
+        return f"{self.label} {KIND_NAMES[self.language][kind]} {number}"
 
 
 # Amendment status checked on EUR-Lex on 25 December 2026.
-REGULATIONS = (
+ENGLISH = (
     Regulation(
+        language="en",
         key="dora",
         label="DORA",
         name="Regulation (EU) 2022/2554",
@@ -51,6 +72,7 @@ REGULATIONS = (
         example_question="What must a DORA contract with an ICT provider contain?",
     ),
     Regulation(
+        language="en",
         key="gdpr",
         label="GDPR",
         name="Regulation (EU) 2016/679",
@@ -64,6 +86,7 @@ REGULATIONS = (
         example_question="When do I need a data protection impact assessment?",
     ),
     Regulation(
+        language="en",
         key="nis2",
         label="NIS2",
         name="Directive (EU) 2022/2555",
@@ -81,6 +104,7 @@ REGULATIONS = (
         ),
     ),
     Regulation(
+        language="en",
         key="ai_act",
         label="AI Act",
         name="Regulation (EU) 2024/1689",
@@ -105,8 +129,99 @@ REGULATIONS = (
         ),
     ),
 )
-BY_KEY = {regulation.key: regulation for regulation in REGULATIONS}
-BY_LABEL = {regulation.label: regulation for regulation in REGULATIONS}
+
+# The Spanish editions were corrected separately from the English ones. NIS2 has no
+# consolidated text in Spanish, and its corrections do not concern the Spanish edition.
+SPANISH = (
+    Regulation(
+        language="es",
+        key="dora",
+        label="DORA",
+        name="Reglamento (UE) 2022/2554",
+        topic="Resiliencia digital de bancos, aseguradoras y otras entidades financieras",
+        articles_celex="32022R2554",
+        recitals_celex="32022R2554",
+        articles_url=f"{EUR_LEX}/reg/2022/2554/oj/spa",
+        recitals_url=f"{EUR_LEX}/reg/2022/2554/oj/spa",
+        version="Texto del Diario Oficial de 27 de diciembre de 2022",
+        amendments="Sin modificaciones.",
+        example_question=(
+            "¿Qué debe incluir un contrato con un proveedor de TIC según DORA?"
+        ),
+    ),
+    Regulation(
+        language="es",
+        key="gdpr",
+        label="RGPD",
+        name="Reglamento (UE) 2016/679",
+        topic="Protección de datos personales",
+        articles_celex="02016R0679-20160504",
+        recitals_celex="32016R0679",
+        articles_url=f"{EUR_LEX}/reg/2016/679/2016-05-04/spa",
+        recitals_url=f"{EUR_LEX}/reg/2016/679/oj/spa",
+        version="Texto consolidado de 4 de mayo de 2016",
+        amendments=(
+            "Sin modificaciones. Incluye las correcciones oficiales de 23 de mayo de "
+            "2018 y 4 de marzo de 2021."
+        ),
+        example_question=(
+            "¿Cuándo necesito una evaluación de impacto relativa a la protección de datos?"
+        ),
+    ),
+    Regulation(
+        language="es",
+        key="nis2",
+        label="NIS2",
+        name="Directiva (UE) 2022/2555",
+        topic="Ciberseguridad de las entidades esenciales e importantes",
+        articles_celex="32022L2555",
+        recitals_celex="32022L2555",
+        articles_url=f"{EUR_LEX}/dir/2022/2555/oj/spa",
+        recitals_url=f"{EUR_LEX}/dir/2022/2555/oj/spa",
+        version="Texto del Diario Oficial de 27 de diciembre de 2022",
+        amendments="Sin modificaciones.",
+        example_question="¿Qué organizaciones son entidades esenciales según NIS2?",
+        note=(
+            "NIS2 (en español, también SRI 2) es una directiva: se aplica a través de la "
+            "legislación nacional de cada Estado miembro, que puede ampliarla o diferir "
+            "en los detalles."
+        ),
+    ),
+    Regulation(
+        language="es",
+        key="ai_act",
+        label="Reglamento de IA",
+        name="Reglamento (UE) 2024/1689",
+        topic="Normas para los sistemas de IA en función de su riesgo",
+        articles_celex="02024R1689-20260727",
+        recitals_celex="32024R1689",
+        articles_url=f"{EUR_LEX}/reg/2024/1689/2026-07-27/spa",
+        recitals_url=f"{EUR_LEX}/reg/2024/1689/oj/spa",
+        version="Texto consolidado de 27 de julio de 2026",
+        amendments=(
+            "Modificado por el Reglamento (UE) 2026/1744 (ómnibus digital sobre IA), con "
+            "los cambios incluidos. Incluye las correcciones oficiales de 9 de octubre de "
+            "2025 y 4 de mayo de 2026."
+        ),
+        example_question="¿Qué usos de la IA prohíbe el Reglamento de IA?",
+        note=(
+            "Los artículos y anexos del Reglamento de IA incluyen los cambios del "
+            "Reglamento (UE) 2026/1744. Los considerandos son los originales de 2024, así "
+            "que, si un considerando y un artículo no coinciden, la norma vigente es el "
+            "artículo. Según el artículo 113, la mayor parte del Reglamento se aplica desde "
+            "el 2 de agosto de 2026, pero las normas sobre alto riesgo del capítulo III, "
+            "secciones 1 a 3, se aplican desde el 2 de diciembre de 2027 (sistemas "
+            "enumerados en el anexo III) o el 2 de agosto de 2028 (productos regulados por "
+            "el anexo I)."
+        ),
+    ),
+)
+
+REGULATIONS = {"en": ENGLISH, "es": SPANISH}
+BY_KEY = {
+    language: {regulation.key: regulation for regulation in regulations}
+    for language, regulations in REGULATIONS.items()
+}
 
 
 def load_provisions(regulation):

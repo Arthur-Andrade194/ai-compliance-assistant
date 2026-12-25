@@ -42,8 +42,11 @@ def index_dir(tmp_path, monkeypatch):
 
 @pytest.fixture(scope="session")
 def all_chunks():
-    """The chunks of each regulation, by its key."""
+    """The chunks of each regulation, by its language and key."""
     return {
-        regulation.key: search_index.create_document_chunks(regulation)
-        for regulation in REGULATIONS
+        language: {
+            regulation.key: search_index.create_document_chunks(regulation)
+            for regulation in regulations
+        }
+        for language, regulations in REGULATIONS.items()
     }

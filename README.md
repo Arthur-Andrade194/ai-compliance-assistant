@@ -1,6 +1,6 @@
 # AI Compliance Assistant
 
-An educational AI assistant for regulatory and compliance research. It answers questions about DORA, the GDPR, NIS2 and the EU AI Act, and links every citation to the official text.
+An educational AI assistant for regulatory and compliance research. It answers questions about DORA, the GDPR, NIS2 and the EU AI Act, and links every citation to the official text. It works in English and Spanish.
 
 ## Current functionality
 
@@ -10,6 +10,14 @@ The app uses a Retrieval-Augmented Generation (RAG) pipeline:
 2. The app finds the most relevant passages in each selected regulation, using OpenAI's `text-embedding-3-small` and cosine similarity: four passages with one regulation selected, three from each with several. A follow-up is also searched together with the earlier questions.
 3. It generates an answer from those passages using the OpenAI Responses API. The last three exchanges are included, shortened, so follow-up questions keep their context.
 4. Each citation names its regulation, such as GDPR Article 33(1), and links to that Article, Recital or Annex on EUR-Lex. A paragraph reference links to its Article.
+
+## Languages
+
+The app opens in Spanish if the browser's language is Spanish, and in English otherwise. The selector at the top changes it and adds the choice to the address, so `?lang=es` or `?lang=en` links straight to a version.
+
+The language decides which official texts are searched. The Spanish version uses the official Spanish editions, not a translation of the English ones, and cites them the Spanish way, such as RGPD artículo 33, apartado 1. Answers are written in the language of the question. Earlier answers in a chat keep their language when it changes.
+
+The interface texts are in `translations.py`.
 
 ## Official sources
 
@@ -22,11 +30,18 @@ All texts come from the Publications Office of the European Union, which also su
 | NIS2, Directive (EU) 2022/2555 | Consolidated 27 December 2022, `02022L2555-20221227` | `32022L2555` | No, corrected in 2023 |
 | AI Act, Regulation (EU) 2024/1689 | Consolidated 27 July 2026, `02024R1689-20260727` | `32024R1689` | Yes, by Regulation (EU) 2026/1744, included |
 
+The Spanish version uses the Spanish edition of the same documents, with two differences:
+
+- NIS2 has no consolidated text in Spanish. Its Articles and Annexes come from the Official Journal, `32022L2555`. The corrections to NIS2 do not concern the Spanish edition.
+- The Spanish editions have their own corrections: the GDPR in 2018 and 2021, and the AI Act in 2025 and 2026. The consolidated texts include them, and `fetch_regulations.py` applies those that change a Recital.
+
+About all the texts:
+
 - Consolidated texts include later amendments and corrections. They are documentation without legal effect: only the Official Journal is authentic.
 - Consolidated texts leave out the Recitals, so those come from the Official Journal. The 2018 correction to GDPR Recital 71 is applied by `fetch_regulations.py`. The AI Act Recitals are the original ones from 2024, and the Recitals of the amending Regulation are not included.
 - NIS2 is a directive. The national laws that implement it are not included.
 
-`documents/*.json` holds the texts, split into Articles, Recitals and Annexes, with the source address and checksum of each download. To update a text, change its version in `regulations.py`, then run:
+`documents/en/` and `documents/es/` hold the texts, split into Articles, Recitals and Annexes, with the source address and checksum of each download. To update a text, change its version in `regulations.py`, then run:
 
 ```bash
 pip install -r requirements-dev.txt
@@ -37,9 +52,9 @@ The app does not detect new amendments by itself.
 
 ## Saved search index
 
-The embeddings are saved in `.index/`, one file per regulation, which is not committed to Git. A later start reads those files instead of paying OpenAI to embed the texts again. A regulation is embedded again only when its text chunks or the embedding model change. A missing or damaged file is rebuilt automatically.
+The embeddings are saved in `.index/`, one file per regulation and language, which is not committed to Git. A later start reads those files instead of paying OpenAI to embed the texts again. A regulation is embedded again only when its text chunks or the embedding model change. A missing or damaged file is rebuilt automatically.
 
-`python build_index.py` creates the files ahead of time. Embedding all four regulations takes about 435,000 tokens (estimated at four characters per token), or about $0.01 at $0.02 per million tokens.
+`python build_index.py` creates the files ahead of time. Embedding all four regulations in both languages takes about 940,000 tokens (estimated at four characters per token), or about $0.02 at $0.02 per million tokens.
 
 ## Technology
 
@@ -143,4 +158,4 @@ python -m pytest
 
 ## Important notice
 
-This project is an educational proof of concept. Its outputs are informational and do not constitute legal advice or a formal compliance assessment. It uses the English texts listed under [Official sources](#official-sources). Do not rely on the assistant as a substitute for checking the official text.
+This project is an educational proof of concept. Its outputs are informational and do not constitute legal advice or a formal compliance assessment. It uses the texts listed under [Official sources](#official-sources). Do not rely on the assistant as a substitute for checking the official text.

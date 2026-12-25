@@ -120,7 +120,7 @@ def test_follow_up_uses_history_for_retrieval_and_answer(fake_openai, chat):
     # The first answer is still shown with its link after the rerun.
     shown = [markdown.value for markdown in chat.markdown]
     assert (
-        f"Testers must qualify [DORA Article 27(1)]({BY_KEY['dora'].articles_url}#art_27)." in shown
+        f"Testers must qualify [DORA Article 27(1)]({BY_KEY['en']['dora'].articles_url}#art_27)." in shown
     )
 
 
