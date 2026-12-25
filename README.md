@@ -1,18 +1,30 @@
 # AI Compliance Assistant
 
-An educational prototype for exploring how AI can support regulatory and compliance research.
+An educational AI assistant for regulatory and compliance research, currently focused on the Digital Operational Resilience Act (DORA).
 
-## Current status
+## Current functionality
 
-The first version provides a Streamlit chat interface connected to the OpenAI API.
+The app uses a Retrieval-Augmented Generation (RAG) pipeline:
 
-**This is not yet a RAG application.** PDF ingestion, embeddings, vector search, regulatory source retrieval, and document citations are planned for later iterations.
+1. Downloads the official English DORA regulation (Regulation (EU) 2022/2554) from EUR-Lex automatically.
+2. Extracts the PDF text and divides it into overlapping chunks.
+3. Generates embeddings using OpenAI's `text-embedding-3-small`.
+4. Retrieves the four most relevant passages for each user question using cosine similarity.
+5. Generates an answer grounded in the retrieved passages using the OpenAI Responses API.
+6. Displays legal references with links to the official EUR-Lex document.
+
+Users can open the app and ask questions directly. No PDF upload or manual indexing steps are required.
+
+The DORA document and its embeddings are cached in memory for the lifetime of the running Streamlit app instance. If the Render service restarts or the cache is cleared, the app downloads and indexes the document again automatically. Persistent precomputed vector storage is a future improvement.
 
 ## Technology
 
 - Python
 - Streamlit
 - OpenAI Responses API
+- OpenAI Embeddings API (`text-embedding-3-small`)
+- pypdf for PDF text extraction
+- NumPy for cosine similarity search
 
 ## Run locally
 
@@ -49,19 +61,17 @@ Use these settings:
 Add these environment variables in Render:
 
 - `OPENAI_API_KEY`: your OpenAI API key
-- `OPENAI_MODEL`: `gpt-6-luna`
+- `OPENAI_MODEL`: the model name supported by your OpenAI API account
 
 Never commit a real API key to GitHub.
 
-## Planned roadmap
+## Roadmap
 
-1. Add PDF upload and text extraction.
-2. Implement chunking, embeddings, and vector retrieval.
-3. Build a RAG pipeline with source-grounded answers.
-4. Add official regulatory materials such as GDPR, DORA, NIS2, and the EU AI Act.
-5. Display references and relevant regulatory passages.
-6. Add tests, security controls, and deployment documentation.
+1. Improve legal Article and Recital detection and citation accuracy.
+2. Persist precomputed chunks and embeddings so they do not need to be regenerated after restarts.
+3. Add more regulations, such as GDPR, NIS2, and the EU AI Act.
+4. Add tests, security controls, and deployment hardening.
 
 ## Important notice
 
-This project is an educational proof of concept. Its outputs are informational and do not constitute legal advice or a formal compliance assessment. Do not upload confidential, personal, or sensitive documents to this public demonstration.
+This project is an educational proof of concept. Its outputs are informational and do not constitute legal advice or a formal compliance assessment. The current version uses the English DORA text published on EUR-Lex. Do not rely on the assistant as a substitute for checking the official regulation.
