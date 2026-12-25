@@ -26,9 +26,11 @@ Cite every material legal claim using the exact source reference supplied with
 the excerpt, including the Article number or Recital number and the PDF page,
 for example [Article 6, PDF page 30] or [Recital 47, PDF page 11].
 Do not infer an Article or Recital number from a page number or from a passing
-reference inside the text. If the source reference is marked unidentified, cite
-only the PDF page and state that the article or recital could not be identified.
+reference inside the text. If the source reference is unidentified, cite only
+the PDF page, without explaining that the Article or Recital could not be identified.
 Never invent article numbers, recital numbers, quotations, or citations.
+When citing an identified Article or Recital, use this exact format:
+[Article 6, PDF page 30] or [Recital 47, PDF page 11].
 Respond in the same language as the user's question.
 Structure the answer clearly and explain relevant compliance implications where
 the excerpts support them.
@@ -132,6 +134,17 @@ def create_document_chunks(pages):
             )
 
     return all_chunks
+
+
+def link_legal_references(answer):
+    """Turn identified Article/Recital citations into links to the official EUR-Lex text."""
+    eur_lex_url = "https://eur-lex.europa.eu/eli/reg/2022/2554/oj/eng"
+
+    return re.sub(
+        r"\\[((?:Article|Recital)\\s+\\d+[A-Za-z]?),\\s*(PDF page\\s+\\d+)\\]",
+        lambda match: f"[{match.group(1)}, {match.group(2)}]({eur_lex_url})",
+        answer,
+    )
 
 
 def generate_embeddings(client, chunks):
@@ -381,7 +394,7 @@ if question:
                         instructions=SYSTEM_INSTRUCTIONS,
                         input=user_prompt,
                     )
-                    answer = response.output_text
+                    answer = link_legal_references(response.output_text)
                     st.markdown(answer)
 
                     with st.expander("Retrieved source passages"):
