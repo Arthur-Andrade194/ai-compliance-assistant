@@ -181,7 +181,8 @@ def load_dora_index():
 
     with pdf_path.open("rb") as pdf_file:
         reader = PdfReader(pdf_file)
-    pages = [page.extract_text() or "" for page in reader.pages]
+        pages = [page.extract_text() or "" for page in reader.pages]
+        document_pages = len(reader.pages)
 
     if not any(page.strip() for page in pages):
         raise ValueError("The official DORA PDF contains no extractable text.")
@@ -195,7 +196,7 @@ def load_dora_index():
 
     return {
         "document_name": "Regulation (EU) 2022/2554 (DORA)",
-        "document_pages": len(reader.pages),
+        "document_pages": document_pages,
         "document_chunks": chunks,
         "document_embeddings": embeddings,
     }
