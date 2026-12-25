@@ -9,9 +9,9 @@ The app uses a Retrieval-Augmented Generation (RAG) pipeline:
 1. Loads the English DORA regulation (Regulation (EU) 2022/2554) from `documents/DORA.pdf`, which is stored in this repository.
 2. Extracts the PDF text and divides it into overlapping chunks.
 3. Generates embeddings using OpenAI's `text-embedding-3-small`.
-4. Retrieves the four most relevant passages for each user question using cosine similarity.
-5. Generates an answer grounded in the retrieved passages using the OpenAI Responses API.
-6. Displays legal references with links to the official EUR-Lex document.
+4. Retrieves the most relevant passages for each user question using cosine similarity: four for a first question, up to six for a follow-up, which is also searched together with the earlier questions.
+5. Generates an answer grounded in the retrieved passages using the OpenAI Responses API. The last three exchanges are included, shortened, so follow-up questions keep their context.
+6. Displays legal references with links to the cited Article or Recital in the official EUR-Lex document. A paragraph reference such as Article 6(1) links to its Article.
 
 Users can open the app and ask questions directly. No PDF upload or manual indexing steps are required.
 

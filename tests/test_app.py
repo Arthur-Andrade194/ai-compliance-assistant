@@ -37,8 +37,9 @@ def test_restarted_app_embeds_only_the_question(start_app, dora_chunks):
     app.chat_input[0].set_value("What is ICT risk?").run()
     assert not app.error
     assert second_client.embedded_texts == ["What is ICT risk?"]
-    assert "[Article 6, PDF page 30](https://eur-lex.europa.eu/" in (
-        app.session_state.messages[-1]["content"]
+    assert any(
+        "[Article 6, PDF page 30](https://eur-lex.europa.eu/" in markdown.value
+        for markdown in app.markdown
     )
 
 

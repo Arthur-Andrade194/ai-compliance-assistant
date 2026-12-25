@@ -22,13 +22,14 @@ SETTINGS = (
 
 
 @pytest.fixture
-def fake_openai(monkeypatch):
+def fake_openai(monkeypatch, index_path):
     """Replace the OpenAI client and record the calls made for questions."""
     fake = SimpleNamespace(searches=[], answers=[], status="completed", error=None)
 
     def embed(model, input):
-        if len(input) == 1:
-            fake.searches.append(input[0])
+        # A question is one text, or two for a follow-up. Index batches are larger.
+        if len(input) <= 2:
+            fake.searches.append(input[-1])
         return SimpleNamespace(data=[SimpleNamespace(embedding=[1.0, 0.5]) for _ in input])
 
     def respond(**kwargs):

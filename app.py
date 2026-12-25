@@ -4,9 +4,9 @@ import numpy as np
 import streamlit as st
 from openai import OpenAI
 
-from citations import link_legal_references
+from citations import EUR_LEX_URL, link_legal_references
+from conversation import recent_history
 from dora_index import EMBEDDING_MODEL, load_or_build_index
-
 from usage_limits import UsageLimits, check_question
 
 
@@ -19,6 +19,11 @@ st.set_page_config(
 MODEL = os.getenv("OPENAI_MODEL", "gpt-6-luna")
 API_KEY = os.getenv("OPENAI_API_KEY")
 LIMITS = UsageLimits.from_environment()
+
+TOP_K = 4
+# For a follow-up, passages kept from each of the two searches (question alone,
+# question plus earlier questions). Duplicates are removed, so this is a maximum.
+FOLLOW_UP_TOP_K = 3
 
 SYSTEM_INSTRUCTIONS = """
 You are an AI Compliance Assistant helping users understand regulatory documents.
@@ -35,6 +40,11 @@ the PDF page, without explaining that the Article or Recital could not be identi
 Never invent article numbers, recital numbers, quotations, or citations.
 When citing an identified Article or Recital, use this exact format:
 [Article 6, PDF page 30] or [Recital 47, PDF page 11].
+When the excerpt itself shows the paragraph or point number, you may add it to
+the Article number, for example [Article 6(1), PDF page 30].
+Use earlier messages in the conversation only to understand what the user is
+asking. They are not a factual source: support and cite every legal claim from the
+excerpts supplied with the current question, even if an earlier answer stated it.
 Respond in the same language as the user's question.
 Structure the answer clearly and explain relevant compliance implications where
 the excerpts support them.
@@ -48,47 +58,71 @@ def load_dora_index():
     return load_or_build_index(OpenAI(api_key=API_KEY))
 
 
-def search_similar_chunks(client, question, chunks, embeddings, top_k=4):
-    """Return the most semantically similar chunks using cosine similarity."""
-    question_response = client.embeddings.create(
+def search_similar_chunks(client, queries, chunks, embeddings, top_k=TOP_K):
+    """Return the top_k most similar chunks for each query, without duplicates.
+
+    Results of the queries are interleaved, best matches first.
+    """
+    response = client.embeddings.create(
         model=EMBEDDING_MODEL,
-        input=[question],
-    )
-    question_vector = np.array(
-        question_response.data[0].embedding,
-        dtype=np.float32,
+        input=queries,
     )
 
     document_matrix = np.array(embeddings, dtype=np.float32)
-    dot_products = document_matrix @ question_vector
     document_norms = np.linalg.norm(document_matrix, axis=1)
-    question_norm = np.linalg.norm(question_vector)
 
-    denominators = document_norms * question_norm
-    similarities = np.divide(
-        dot_products,
-        denominators,
-        out=np.zeros_like(dot_products),
-        where=denominators != 0,
-    )
+    rankings = []
+    for item in response.data:
+        query_vector = np.array(item.embedding, dtype=np.float32)
+        dot_products = document_matrix @ query_vector
+        denominators = document_norms * np.linalg.norm(query_vector)
+        similarities = np.divide(
+            dot_products,
+            denominators,
+            out=np.zeros_like(dot_products),
+            where=denominators != 0,
+        )
+        best_indices = np.argsort(similarities)[::-1][:top_k]
+        rankings.append([(index, float(similarities[index])) for index in best_indices])
 
-    best_indices = np.argsort(similarities)[::-1][:top_k]
+    best_similarity = {}
+    for same_rank in zip(*rankings):
+        for index, similarity in same_rank:
+            best_similarity[index] = max(similarity, best_similarity.get(index, similarity))
 
     return [
-        {
-            **chunks[index],
-            "similarity": float(similarities[index]),
-        }
-        for index in best_indices
+        {**chunks[index], "similarity": similarity}
+        for index, similarity in best_similarity.items()
     ]
+
+
+def retrieve_passages(client, question, history, chunks, embeddings):
+    """Find passages for a question, using earlier questions to resolve follow-ups.
+
+    A follow-up is searched both alone and together with the earlier questions, so
+    "what about small firms?" keeps its topic and a change of topic still works.
+    """
+    earlier_questions = [
+        message["content"] for message in history if message["role"] == "user"
+    ]
+    if not earlier_questions:
+        return search_similar_chunks(client, [question], chunks, embeddings)
+
+    question_with_context = "\n".join([*earlier_questions, question])
+    return search_similar_chunks(
+        client,
+        [question_with_context, question],
+        chunks,
+        embeddings,
+        top_k=FOLLOW_UP_TOP_K,
+    )
 
 
 st.title("AI Compliance Assistant")
 st.caption("An AI-powered assistant for regulatory and compliance research.")
 st.markdown(
     "Currently indexed regulation: **DORA — Regulation (EU) 2022/2554**. "
-    "[Open the official text on EUR-Lex]"
-    "(https://eur-lex.europa.eu/eli/reg/2022/2554/oj/eng)."
+    f"[Open the official text on EUR-Lex]({EUR_LEX_URL})."
 )
 
 if "messages" not in st.session_state:
@@ -130,7 +164,10 @@ with st.expander("About the indexed document"):
 
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+        content = message["content"]
+        if message["role"] == "assistant":
+            content = link_legal_references(content)
+        st.markdown(content)
 
 # max_chars is not used because the browser then ignores a long paste without a message.
 question = st.chat_input(
@@ -147,6 +184,7 @@ if question:
         st.stop()
 
     st.session_state.question_count += 1
+    history = recent_history(st.session_state.messages)
     st.session_state.messages.append({"role": "user", "content": question})
 
     try:
@@ -154,12 +192,12 @@ if question:
 
         with st.chat_message("assistant"):
             with st.spinner("Finding relevant passages and preparing an answer..."):
-                retrieved_chunks = search_similar_chunks(
+                retrieved_chunks = retrieve_passages(
                     client,
                     question,
+                    history,
                     dora_index["document_chunks"],
                     dora_index["document_embeddings"],
-                    top_k=4,
                 )
 
                 context_parts = []
@@ -184,16 +222,16 @@ if question:
                 response = client.responses.create(
                     model=MODEL,
                     instructions=SYSTEM_INSTRUCTIONS,
-                    input=user_prompt,
+                    input=[*history, {"role": "user", "content": user_prompt}],
                     max_output_tokens=LIMITS.output_tokens,
                 )
-                answer = link_legal_references(response.output_text)
+                answer = response.output_text
                 if response.status == "incomplete":
                     answer = (
                         f"{answer}\n\n*This answer was cut short. "
                         "Try a narrower question.*"
                     ).strip()
-                st.markdown(answer)
+                st.markdown(link_legal_references(answer))
 
                 with st.expander("Retrieved source passages"):
                     for rank, chunk in enumerate(retrieved_chunks, start=1):

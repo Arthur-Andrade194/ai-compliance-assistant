@@ -22,7 +22,7 @@ class FakeOpenAI:
         )
 
     def _respond(self, **kwargs):
-        return SimpleNamespace(output_text=self.answer)
+        return SimpleNamespace(output_text=self.answer, status="completed")
 
 
 @pytest.fixture(autouse=True)
