@@ -6,7 +6,6 @@ from openai import OpenAI
 
 from citations import link_legal_references
 from dora_index import EMBEDDING_MODEL, load_or_build_index
-
 from usage_limits import UsageLimits, check_question
 
 
