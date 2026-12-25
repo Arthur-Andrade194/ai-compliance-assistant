@@ -1,11 +1,13 @@
 import os
-import re
-from pathlib import Path
 
 import numpy as np
 import streamlit as st
 from openai import OpenAI
-from pypdf import PdfReader
+
+from citations import EUR_LEX_URL, link_legal_references
+from conversation import recent_history
+from dora_index import EMBEDDING_MODEL, load_or_build_index
+from usage_limits import UsageLimits, check_question
 
 
 st.set_page_config(
@@ -16,6 +18,12 @@ st.set_page_config(
 
 MODEL = os.getenv("OPENAI_MODEL", "gpt-6-luna")
 API_KEY = os.getenv("OPENAI_API_KEY")
+LIMITS = UsageLimits.from_environment()
+
+TOP_K = 4
+# For a follow-up, passages kept from each of the two searches (question alone,
+# question plus earlier questions). Duplicates are removed, so this is a maximum.
+FOLLOW_UP_TOP_K = 3
 
 SYSTEM_INSTRUCTIONS = """
 You are an AI Compliance Assistant helping users understand regulatory documents.
@@ -43,229 +51,11 @@ the excerpts support them.
 Remind users that the response is informational and is not legal advice.
 """
 
-CHUNK_SIZE = 1000
-CHUNK_OVERLAP = 150
-EMBEDDING_MODEL = "text-embedding-3-small"
-EMBEDDING_BATCH_SIZE = 64
-
-TOP_K = 4
-# For a follow-up, passages kept from each of the two searches (question alone,
-# question plus earlier questions). Duplicates are removed, so this is a maximum.
-FOLLOW_UP_TOP_K = 3
-
-# Limits on the chat history sent with each question, to control cost.
-MAX_HISTORY_EXCHANGES = 3
-MAX_HISTORY_QUESTION_CHARS = 500
-MAX_HISTORY_ANSWER_CHARS = 1500
-
-EUR_LEX_URL = "https://eur-lex.europa.eu/eli/reg/2022/2554/oj/eng"
-# EUR-Lex anchor prefix and highest number for each kind of reference in DORA.
-EUR_LEX_ANCHORS = {"Article": ("art", 64), "Recital": ("rct", 106)}
-LEGAL_CITATION = re.compile(
-    r"\[(?P<label>(?P<kind>Article|Recital)\s+(?P<number>\d+)"
-    r"(?:\s*\([0-9A-Za-z]+\))*"  # paragraph and points, such as (1)(a)
-    r",\s*PDF pages?\s+\d+(?:\s*[-–]\s*\d+)?)\]"
-    r"(?!\()"  # already a link
-)
-
-
-def split_text_into_chunks(text, page_number, source_reference, source_type,
-                           chunk_size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
-    """Split a text section into overlapping chunks with legal source metadata."""
-    chunks = []
-    start = 0
-
-    while start < len(text):
-        end = min(start + chunk_size, len(text))
-        chunk_text = text[start:end].strip()
-
-        if chunk_text:
-            chunks.append(
-                {
-                    "text": chunk_text,
-                    "page": page_number,
-                    "source_reference": source_reference,
-                    "source_type": source_type,
-                }
-            )
-
-        if end == len(text):
-            break
-
-        start = end - overlap
-
-    return chunks
-
-
-def create_document_chunks(pages):
-    """Create chunks while tracking Article and Recital headings across PDF pages."""
-    all_chunks = []
-    current_article = None
-    current_recital = None
-    article_heading = re.compile(r"^\s*Article\s+(\d+[A-Za-z]?)\s*$", re.IGNORECASE)
-    recital_heading = re.compile(r"^\s*\((\d{1,3})\)\s*$")
-
-    for page_number, page_text in enumerate(pages, start=1):
-        if not page_text.strip():
-            continue
-
-        sections = []
-        section_lines = []
-
-        def save_section():
-            section_text = "\n".join(section_lines).strip()
-            if section_text:
-                if current_article:
-                    source_type = "article"
-                    source_reference = f"Article {current_article}"
-                elif current_recital:
-                    source_type = "recital"
-                    source_reference = f"Recital {current_recital}"
-                else:
-                    source_type = "unidentified"
-                    source_reference = "Unidentified section"
-
-                sections.append(
-                    (section_text, source_reference, source_type)
-                )
-
-        for line in page_text.splitlines():
-            article_match = article_heading.match(line)
-            recital_match = recital_heading.match(line)
-
-            if article_match:
-                save_section()
-                section_lines = []
-                current_article = article_match.group(1)
-                current_recital = None
-                section_lines.append(line)
-            elif recital_match and current_article is None:
-                save_section()
-                section_lines = []
-                current_recital = recital_match.group(1)
-                section_lines.append(line)
-            else:
-                section_lines.append(line)
-
-        save_section()
-
-        for section_text, source_reference, source_type in sections:
-            all_chunks.extend(
-                split_text_into_chunks(
-                    section_text,
-                    page_number,
-                    source_reference,
-                    source_type,
-                )
-            )
-
-    return all_chunks
-
-
-def link_legal_references(answer):
-    """Link Article/Recital citations to that provision in the official EUR-Lex text.
-
-    Paragraph references link to their Article. References to provisions that DORA
-    does not contain are left as plain text.
-    """
-
-    def add_link(match):
-        anchor, highest_number = EUR_LEX_ANCHORS[match["kind"]]
-        number = int(match["number"])
-        if not 1 <= number <= highest_number:
-            return match[0]
-        return f"[{match['label']}]({EUR_LEX_URL}#{anchor}_{number})"
-
-    return LEGAL_CITATION.sub(add_link, answer)
-
-
-def shorten(text, max_chars):
-    """Cut text to at most max_chars characters, marking the cut."""
-    if len(text) <= max_chars:
-        return text
-    return text[: max_chars - 1].rstrip() + "…"
-
-
-def recent_history(messages):
-    """Return the latest answered exchanges, shortened, as model input messages.
-
-    Questions that never got an answer (because of an error) are skipped.
-    """
-    exchanges = [
-        (question, answer)
-        for question, answer in zip(messages, messages[1:])
-        if question["role"] == "user" and answer["role"] == "assistant"
-    ]
-
-    history = []
-    for question, answer in exchanges[-MAX_HISTORY_EXCHANGES:]:
-        history.append(
-            {
-                "role": "user",
-                "content": shorten(question["content"], MAX_HISTORY_QUESTION_CHARS),
-            }
-        )
-        history.append(
-            {
-                "role": "assistant",
-                "content": shorten(answer["content"], MAX_HISTORY_ANSWER_CHARS),
-            }
-        )
-    return history
-
-
-def generate_embeddings(client, chunks):
-    """Generate an embedding vector for each chunk, in batches."""
-    vectors = []
-
-    for start in range(0, len(chunks), EMBEDDING_BATCH_SIZE):
-        batch = chunks[start : start + EMBEDDING_BATCH_SIZE]
-        texts = [chunk["text"] for chunk in batch]
-
-        response = client.embeddings.create(
-            model=EMBEDDING_MODEL,
-            input=texts,
-        )
-
-        vectors.extend(item.embedding for item in response.data)
-
-    return vectors
-
 
 @st.cache_resource(show_spinner=False)
 def load_dora_index():
-    """Load the DORA PDF from the repository and prepare its searchable index."""
-    pdf_path = Path(__file__).resolve().parent / "documents" / "DORA.pdf"
-
-    if not pdf_path.is_file():
-        raise FileNotFoundError(
-            "DORA PDF not found. Make sure documents/DORA.pdf is committed to GitHub."
-        )
-
-    if pdf_path.stat().st_size == 0:
-        raise ValueError("The DORA PDF file is empty.")
-
-    with pdf_path.open("rb") as pdf_file:
-        reader = PdfReader(pdf_file)
-        pages = [page.extract_text() or "" for page in reader.pages]
-        document_pages = len(reader.pages)
-
-    if not any(page.strip() for page in pages):
-        raise ValueError("The official DORA PDF contains no extractable text.")
-
-    chunks = create_document_chunks(pages)
-    if not chunks:
-        raise ValueError("No text chunks could be created from the DORA PDF.")
-
-    client = OpenAI(api_key=API_KEY)
-    embeddings = generate_embeddings(client, chunks)
-
-    return {
-        "document_name": "Regulation (EU) 2022/2554 (DORA)",
-        "document_pages": document_pages,
-        "document_chunks": chunks,
-        "document_embeddings": embeddings,
-    }
+    """Load the saved DORA index, or build it if there is none that fits."""
+    return load_or_build_index(OpenAI(api_key=API_KEY))
 
 
 def search_similar_chunks(client, queries, chunks, embeddings, top_k=TOP_K):
@@ -338,6 +128,9 @@ st.markdown(
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+if "question_count" not in st.session_state:
+    st.session_state.question_count = 0
+
 if not API_KEY:
     st.warning(
         "The OpenAI API key is not configured. "
@@ -365,7 +158,8 @@ with st.expander("About the indexed document"):
     st.write("**Chunk settings:** 1,000 characters with 150-character overlap")
     st.caption(
         "The PDF is loaded from the documents/DORA.pdf file in the GitHub repository. "
-        "The index is cached in memory for this running app instance."
+        "The index is saved to disk and rebuilt only when the document, "
+        "chunking or embedding model changes."
     )
 
 for message in st.session_state.messages:
@@ -375,14 +169,23 @@ for message in st.session_state.messages:
             content = link_legal_references(content)
         st.markdown(content)
 
-question = st.chat_input("Ask a question about DORA...")
+# max_chars is not used because the browser then ignores a long paste without a message.
+question = st.chat_input(
+    f"Ask a question about DORA (up to {LIMITS.question_chars:,} characters)..."
+)
 
 if question:
-    history = recent_history(st.session_state.messages)
-    st.session_state.messages.append({"role": "user", "content": question})
-
     with st.chat_message("user"):
         st.markdown(question)
+
+    refusal = check_question(question, st.session_state.question_count, LIMITS)
+    if refusal:
+        st.warning(refusal)
+        st.stop()
+
+    st.session_state.question_count += 1
+    history = recent_history(st.session_state.messages)
+    st.session_state.messages.append({"role": "user", "content": question})
 
     try:
         client = OpenAI(api_key=API_KEY)
@@ -420,8 +223,14 @@ if question:
                     model=MODEL,
                     instructions=SYSTEM_INSTRUCTIONS,
                     input=[*history, {"role": "user", "content": user_prompt}],
+                    max_output_tokens=LIMITS.output_tokens,
                 )
                 answer = response.output_text
+                if response.status == "incomplete":
+                    answer = (
+                        f"{answer}\n\n*This answer was cut short. "
+                        "Try a narrower question.*"
+                    ).strip()
                 st.markdown(link_legal_references(answer))
 
                 with st.expander("Retrieved source passages"):

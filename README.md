@@ -15,7 +15,11 @@ The app uses a Retrieval-Augmented Generation (RAG) pipeline:
 
 Users can open the app and ask questions directly. No PDF upload or manual indexing steps are required.
 
-The DORA document and its embeddings are cached in memory for the lifetime of the running Streamlit app instance. If the Render service restarts or the cache is cleared, the app reads the PDF from the repository and indexes it again. Persistent precomputed vector storage is a future improvement.
+## Saved search index
+
+The embeddings are saved in `.index/dora.npz`, which is not committed to Git. A later start reads that file instead of paying OpenAI to embed the PDF again. The app embeds the PDF again only when the text chunks or the embedding model change, which covers a new PDF, new chunk settings and changes to the chunking code. A missing or damaged file is rebuilt automatically.
+
+`python build_index.py` creates the file ahead of time.
 
 ## Technology
 
@@ -50,10 +54,10 @@ The DORA document and its embeddings are cached in memory for the lifetime of th
 
 ## Run the tests
 
-The tests mock OpenAI, so they need no API key and cost nothing:
+The tests use a fake OpenAI client, so they need no API key. GitHub Actions runs them on every pull request.
 
 ```bash
-pip install pytest
+pip install -r requirements-dev.txt
 pytest
 ```
 
@@ -64,7 +68,7 @@ Create a **Web Service** connected to this GitHub repository.
 Use these settings:
 
 - **Runtime:** Python
-- **Build command:** `pip install -r requirements.txt`
+- **Build command:** `pip install -r requirements.txt && python build_index.py`
 - **Start command:** `streamlit run app.py --server.port $PORT --server.address 0.0.0.0`
 
 Add these environment variables in Render:
@@ -72,14 +76,50 @@ Add these environment variables in Render:
 - `OPENAI_API_KEY`: your OpenAI API key
 - `OPENAI_MODEL`: the model name supported by your OpenAI API account
 
+The build command creates the search index because Render's default filesystem is ephemeral: a file that the running app writes is lost when the service restarts or, on the free plan, spins down. Files created by the build are part of the deployed app, so every start finds the index. This needs no persistent disk, which the free plan does not offer. Each deploy may embed the PDF once. If the build cannot create the index, the deploy fails and the previous version keeps running.
+
+With the old build command the app still works, but it embeds the PDF again after each restart.
+
 Never commit a real API key to GitHub.
+
+## Usage limits
+
+The app has no login, so these limits restrict how much visitors can spend on OpenAI. Each one is an optional environment variable, read when the app starts:
+
+| Variable | Default | What it limits |
+| --- | --- | --- |
+| `MAX_QUESTIONS_PER_SESSION` | 10 | Questions per browser session |
+| `MAX_QUESTIONS_PER_DAY` | 100 | Questions per day from all visitors together, reset at midnight UTC |
+| `MAX_QUESTION_CHARS` | 500 | Characters in one question |
+| `MAX_OUTPUT_TOKENS` | 4000 | Tokens OpenAI may generate per answer, including reasoning tokens |
+
+Setting either question limit to `0` stops all questions. An invalid value falls back to the default. A question counts as soon as it is accepted, even if the answer then fails.
+
+What these limits do not protect against:
+
+- **Restarts.** The counters are in memory, so a restart, redeploy, or Render spin-down resets the daily count.
+- **Several instances.** Each running instance has its own daily count.
+- **New sessions.** Reloading the page starts a new session. Only the daily limit applies across sessions.
+- **One visitor using up the day.** Visitors are not identified, so one person can use the whole daily limit.
+- **Indexing.** The app embeds the DORA PDF after each restart, and again on page loads while indexing keeps failing. These calls are not counted.
+- **Other uses of the API key.** Only questions asked in this app are counted.
+
+For a cap that survives all of these, set a [hard spend limit](https://developers.openai.com/api/docs/guides/spend-limits) in your OpenAI account. A spend alert only notifies you and does not stop requests.
+
+## Run the tests
+
+The tests use a fake OpenAI client, so they need no API key and cost nothing:
+
+```bash
+pip install -r requirements.txt pytest
+python -m pytest
+```
 
 ## Roadmap
 
 1. Improve legal Article and Recital detection and citation accuracy.
-2. Persist precomputed chunks and embeddings so they do not need to be regenerated after restarts.
-3. Add more regulations, such as GDPR, NIS2, and the EU AI Act.
-4. Add tests, security controls, and deployment hardening.
+2. Add more regulations, such as GDPR, NIS2, and the EU AI Act.
+3. Add security controls and deployment hardening.
 
 ## Important notice
 
