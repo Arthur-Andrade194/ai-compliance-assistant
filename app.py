@@ -345,5 +345,5 @@ if question:
             {"role": "assistant", "content": answer}
         )
 
-        except Exception as error:
-            st.error(f"Could not generate a document-based response: {error}")
+    except Exception as error:
+        st.error(f"Could not generate a document-based response: {error}")
