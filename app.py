@@ -32,6 +32,11 @@ the PDF page, without explaining that the Article or Recital could not be identi
 Never invent article numbers, recital numbers, quotations, or citations.
 When citing an identified Article or Recital, use this exact format:
 [Article 6, PDF page 30] or [Recital 47, PDF page 11].
+When the excerpt itself shows the paragraph or point number, you may add it to
+the Article number, for example [Article 6(1), PDF page 30].
+Use earlier messages in the conversation only to understand what the user is
+asking. They are not a factual source: support and cite every legal claim from the
+excerpts supplied with the current question, even if an earlier answer stated it.
 Respond in the same language as the user's question.
 Structure the answer clearly and explain relevant compliance implications where
 the excerpts support them.
@@ -42,6 +47,26 @@ CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 150
 EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_BATCH_SIZE = 64
+
+TOP_K = 4
+# For a follow-up, passages kept from each of the two searches (question alone,
+# question plus earlier questions). Duplicates are removed, so this is a maximum.
+FOLLOW_UP_TOP_K = 3
+
+# Limits on the chat history sent with each question, to control cost.
+MAX_HISTORY_EXCHANGES = 3
+MAX_HISTORY_QUESTION_CHARS = 500
+MAX_HISTORY_ANSWER_CHARS = 1500
+
+EUR_LEX_URL = "https://eur-lex.europa.eu/eli/reg/2022/2554/oj/eng"
+# EUR-Lex anchor prefix and highest number for each kind of reference in DORA.
+EUR_LEX_ANCHORS = {"Article": ("art", 64), "Recital": ("rct", 106)}
+LEGAL_CITATION = re.compile(
+    r"\[(?P<label>(?P<kind>Article|Recital)\s+(?P<number>\d+)"
+    r"(?:\s*\([0-9A-Za-z]+\))*"  # paragraph and points, such as (1)(a)
+    r",\s*PDF pages?\s+\d+(?:\s*[-–]\s*\d+)?)\]"
+    r"(?!\()"  # already a link
+)
 
 
 def split_text_into_chunks(text, page_number, source_reference, source_type,
@@ -138,14 +163,55 @@ def create_document_chunks(pages):
 
 
 def link_legal_references(answer):
-    """Turn identified Article/Recital citations into links to the official EUR-Lex text."""
-    eur_lex_url = "https://eur-lex.europa.eu/eli/reg/2022/2554/oj/eng"
+    """Link Article/Recital citations to that provision in the official EUR-Lex text.
 
-    return re.sub(
-        r"\[((?:Article|Recital)\s+\d+[A-Za-z]?),\s*(PDF page\s+\d+)\]",
-        lambda match: f"[{match.group(1)}, {match.group(2)}]({eur_lex_url})",
-        answer,
-    )
+    Paragraph references link to their Article. References to provisions that DORA
+    does not contain are left as plain text.
+    """
+
+    def add_link(match):
+        anchor, highest_number = EUR_LEX_ANCHORS[match["kind"]]
+        number = int(match["number"])
+        if not 1 <= number <= highest_number:
+            return match[0]
+        return f"[{match['label']}]({EUR_LEX_URL}#{anchor}_{number})"
+
+    return LEGAL_CITATION.sub(add_link, answer)
+
+
+def shorten(text, max_chars):
+    """Cut text to at most max_chars characters, marking the cut."""
+    if len(text) <= max_chars:
+        return text
+    return text[: max_chars - 1].rstrip() + "…"
+
+
+def recent_history(messages):
+    """Return the latest answered exchanges, shortened, as model input messages.
+
+    Questions that never got an answer (because of an error) are skipped.
+    """
+    exchanges = [
+        (question, answer)
+        for question, answer in zip(messages, messages[1:])
+        if question["role"] == "user" and answer["role"] == "assistant"
+    ]
+
+    history = []
+    for question, answer in exchanges[-MAX_HISTORY_EXCHANGES:]:
+        history.append(
+            {
+                "role": "user",
+                "content": shorten(question["content"], MAX_HISTORY_QUESTION_CHARS),
+            }
+        )
+        history.append(
+            {
+                "role": "assistant",
+                "content": shorten(answer["content"], MAX_HISTORY_ANSWER_CHARS),
+            }
+        )
+    return history
 
 
 def generate_embeddings(client, chunks):
@@ -202,47 +268,71 @@ def load_dora_index():
     }
 
 
-def search_similar_chunks(client, question, chunks, embeddings, top_k=4):
-    """Return the most semantically similar chunks using cosine similarity."""
-    question_response = client.embeddings.create(
+def search_similar_chunks(client, queries, chunks, embeddings, top_k=TOP_K):
+    """Return the top_k most similar chunks for each query, without duplicates.
+
+    Results of the queries are interleaved, best matches first.
+    """
+    response = client.embeddings.create(
         model=EMBEDDING_MODEL,
-        input=[question],
-    )
-    question_vector = np.array(
-        question_response.data[0].embedding,
-        dtype=np.float32,
+        input=queries,
     )
 
     document_matrix = np.array(embeddings, dtype=np.float32)
-    dot_products = document_matrix @ question_vector
     document_norms = np.linalg.norm(document_matrix, axis=1)
-    question_norm = np.linalg.norm(question_vector)
 
-    denominators = document_norms * question_norm
-    similarities = np.divide(
-        dot_products,
-        denominators,
-        out=np.zeros_like(dot_products),
-        where=denominators != 0,
-    )
+    rankings = []
+    for item in response.data:
+        query_vector = np.array(item.embedding, dtype=np.float32)
+        dot_products = document_matrix @ query_vector
+        denominators = document_norms * np.linalg.norm(query_vector)
+        similarities = np.divide(
+            dot_products,
+            denominators,
+            out=np.zeros_like(dot_products),
+            where=denominators != 0,
+        )
+        best_indices = np.argsort(similarities)[::-1][:top_k]
+        rankings.append([(index, float(similarities[index])) for index in best_indices])
 
-    best_indices = np.argsort(similarities)[::-1][:top_k]
+    best_similarity = {}
+    for same_rank in zip(*rankings):
+        for index, similarity in same_rank:
+            best_similarity[index] = max(similarity, best_similarity.get(index, similarity))
 
     return [
-        {
-            **chunks[index],
-            "similarity": float(similarities[index]),
-        }
-        for index in best_indices
+        {**chunks[index], "similarity": similarity}
+        for index, similarity in best_similarity.items()
     ]
+
+
+def retrieve_passages(client, question, history, chunks, embeddings):
+    """Find passages for a question, using earlier questions to resolve follow-ups.
+
+    A follow-up is searched both alone and together with the earlier questions, so
+    "what about small firms?" keeps its topic and a change of topic still works.
+    """
+    earlier_questions = [
+        message["content"] for message in history if message["role"] == "user"
+    ]
+    if not earlier_questions:
+        return search_similar_chunks(client, [question], chunks, embeddings)
+
+    question_with_context = "\n".join([*earlier_questions, question])
+    return search_similar_chunks(
+        client,
+        [question_with_context, question],
+        chunks,
+        embeddings,
+        top_k=FOLLOW_UP_TOP_K,
+    )
 
 
 st.title("AI Compliance Assistant")
 st.caption("An AI-powered assistant for regulatory and compliance research.")
 st.markdown(
     "Currently indexed regulation: **DORA — Regulation (EU) 2022/2554**. "
-    "[Open the official text on EUR-Lex]"
-    "(https://eur-lex.europa.eu/eli/reg/2022/2554/oj/eng)."
+    f"[Open the official text on EUR-Lex]({EUR_LEX_URL})."
 )
 
 if "messages" not in st.session_state:
@@ -280,11 +370,15 @@ with st.expander("About the indexed document"):
 
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+        content = message["content"]
+        if message["role"] == "assistant":
+            content = link_legal_references(content)
+        st.markdown(content)
 
 question = st.chat_input("Ask a question about DORA...")
 
 if question:
+    history = recent_history(st.session_state.messages)
     st.session_state.messages.append({"role": "user", "content": question})
 
     with st.chat_message("user"):
@@ -295,12 +389,12 @@ if question:
 
         with st.chat_message("assistant"):
             with st.spinner("Finding relevant passages and preparing an answer..."):
-                retrieved_chunks = search_similar_chunks(
+                retrieved_chunks = retrieve_passages(
                     client,
                     question,
+                    history,
                     dora_index["document_chunks"],
                     dora_index["document_embeddings"],
-                    top_k=4,
                 )
 
                 context_parts = []
@@ -325,10 +419,10 @@ if question:
                 response = client.responses.create(
                     model=MODEL,
                     instructions=SYSTEM_INSTRUCTIONS,
-                    input=user_prompt,
+                    input=[*history, {"role": "user", "content": user_prompt}],
                 )
-                answer = link_legal_references(response.output_text)
-                st.markdown(answer)
+                answer = response.output_text
+                st.markdown(link_legal_references(answer))
 
                 with st.expander("Retrieved source passages"):
                     for rank, chunk in enumerate(retrieved_chunks, start=1):
