@@ -6,7 +6,7 @@ An educational AI assistant for regulatory and compliance research, currently fo
 
 The app uses a Retrieval-Augmented Generation (RAG) pipeline:
 
-1. Downloads the official English DORA regulation (Regulation (EU) 2022/2554) from EUR-Lex automatically.
+1. Loads the English DORA regulation (Regulation (EU) 2022/2554) from `documents/DORA.pdf`, which is stored in this repository.
 2. Extracts the PDF text and divides it into overlapping chunks.
 3. Generates embeddings using OpenAI's `text-embedding-3-small`.
 4. Retrieves the four most relevant passages for each user question using cosine similarity.
@@ -15,7 +15,7 @@ The app uses a Retrieval-Augmented Generation (RAG) pipeline:
 
 Users can open the app and ask questions directly. No PDF upload or manual indexing steps are required.
 
-The DORA document and its embeddings are cached in memory for the lifetime of the running Streamlit app instance. If the Render service restarts or the cache is cleared, the app downloads and indexes the document again automatically. Persistent precomputed vector storage is a future improvement.
+The DORA document and its embeddings are cached in memory for the lifetime of the running Streamlit app instance. If the Render service restarts or the cache is cleared, the app reads the PDF from the repository and indexes it again. Persistent precomputed vector storage is a future improvement.
 
 ## Technology
 
@@ -74,4 +74,4 @@ Never commit a real API key to GitHub.
 
 ## Important notice
 
-This project is an educational proof of concept. Its outputs are informational and do not constitute legal advice or a formal compliance assessment. The current version uses the English DORA text published on EUR-Lex. Do not rely on the assistant as a substitute for checking the official regulation.
+This project is an educational proof of concept. Its outputs are informational and do not constitute legal advice or a formal compliance assessment. The current version uses the English DORA PDF published on EUR-Lex and stored at `documents/DORA.pdf` in this repository. Do not rely on the assistant as a substitute for checking the official regulation.
