@@ -1,5 +1,7 @@
 import os
 import re
+import urllib.request
+from io import BytesIO
 
 import numpy as np
 import streamlit as st
@@ -165,6 +167,42 @@ def generate_embeddings(client, chunks):
     return vectors
 
 
+@st.cache_resource(show_spinner=False)
+def load_dora_index():
+    """Download the official DORA PDF and prepare its searchable index once per app instance."""
+    pdf_url = (
+        "https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/"
+        "?uri=CELEX:32022R2554"
+    )
+    request = urllib.request.Request(
+        pdf_url,
+        headers={"User-Agent": "AI-Compliance-Assistant/1.0"},
+    )
+
+    with urllib.request.urlopen(request, timeout=60) as response:
+        pdf_bytes = response.read()
+
+    reader = PdfReader(BytesIO(pdf_bytes))
+    pages = [page.extract_text() or "" for page in reader.pages]
+
+    if not any(page.strip() for page in pages):
+        raise ValueError("The official DORA PDF contains no extractable text.")
+
+    chunks = create_document_chunks(pages)
+    if not chunks:
+        raise ValueError("No text chunks could be created from the DORA PDF.")
+
+    client = OpenAI(api_key=API_KEY)
+    embeddings = generate_embeddings(client, chunks)
+
+    return {
+        "document_name": "Regulation (EU) 2022/2554 (DORA)",
+        "document_pages": len(reader.pages),
+        "document_chunks": chunks,
+        "document_embeddings": embeddings,
+    }
+
+
 def search_similar_chunks(client, question, chunks, embeddings, top_k=4):
     """Return the most semantically similar chunks using cosine similarity."""
     question_response = client.embeddings.create(
@@ -202,142 +240,43 @@ def search_similar_chunks(client, question, chunks, embeddings, top_k=4):
 
 st.title("AI Compliance Assistant")
 st.caption("An AI-powered assistant for regulatory and compliance research.")
-
-st.info(
-    "Prototype stage: the app can now extract text from a PDF. "
-    "Document-based answers (RAG) are the next development step."
+st.markdown(
+    "Currently indexed regulation: **DORA — Regulation (EU) 2022/2554**. "
+    "[Open the official text on EUR-Lex]"
+    "(https://eur-lex.europa.eu/eli/reg/2022/2554/oj/eng)."
 )
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-if "document_text" not in st.session_state:
-    st.session_state.document_text = ""
-
-if "document_name" not in st.session_state:
-    st.session_state.document_name = ""
-
-if "document_pages" not in st.session_state:
-    st.session_state.document_pages = 0
-
-if "document_chunks" not in st.session_state:
-    st.session_state.document_chunks = []
-
-if "document_embeddings" not in st.session_state:
-    st.session_state.document_embeddings = []
-
-
-with st.expander("Regulatory document", expanded=True):
-    uploaded_file = st.file_uploader(
-        "Upload a regulatory PDF",
-        type=["pdf"],
-        help="For this prototype, use public regulatory documents only.",
-    )
-
-    if uploaded_file is not None:
-        if st.button("Extract PDF text", type="primary"):
-            try:
-                reader = PdfReader(uploaded_file)
-                extracted_pages = [
-                    page.extract_text() or "" for page in reader.pages
-                ]
-                extracted_text = "\n\n".join(extracted_pages).strip()
-
-                if not extracted_text:
-                    st.error(
-                        "No selectable text was found. The PDF may be scanned "
-                        "and require OCR, which is not supported yet."
-                    )
-                else:
-                    st.session_state.document_text = extracted_text
-                    st.session_state.document_name = uploaded_file.name
-                    st.session_state.document_pages = len(reader.pages)
-                    st.session_state.document_chunks = create_document_chunks(
-                        extracted_pages
-                    )
-                    st.session_state.document_embeddings = []
-                    st.success("PDF text extracted and divided into chunks.")
-
-            except Exception as error:
-                st.error(f"Could not read this PDF: {error}")
-
-    if st.session_state.document_text:
-        st.write(f"**Loaded:** {st.session_state.document_name}")
-        st.write(f"**Pages:** {st.session_state.document_pages}")
-        st.write(f"**Extracted characters:** {len(st.session_state.document_text):,}")
-        st.write(f"**Chunks created:** {len(st.session_state.document_chunks):,}")
-        st.write("**Chunk settings:** 1,000 characters with 150-character overlap")
-
-        with st.expander("Preview first chunks"):
-            for index, chunk in enumerate(st.session_state.document_chunks[:3], start=1):
-                st.markdown(
-                    f"**Chunk {index} — {chunk['source_reference']} — PDF page {chunk['page']}**"
-                )
-                st.text(chunk["text"])
-
-        if API_KEY and st.button("Generate embeddings", type="primary"):
-            try:
-                client = OpenAI(api_key=API_KEY)
-                with st.spinner("Generating embeddings for the document..."):
-                    st.session_state.document_embeddings = generate_embeddings(
-                        client,
-                        st.session_state.document_chunks,
-                    )
-                st.success("Embeddings generated successfully.")
-            except Exception as error:
-                st.session_state.document_embeddings = []
-                st.error(f"Could not generate embeddings: {error}")
-
-        if st.session_state.document_embeddings:
-            vector_dimensions = len(st.session_state.document_embeddings[0])
-            st.write(
-                f"**Embeddings generated:** "
-                f"{len(st.session_state.document_embeddings):,}"
-            )
-            st.write(f"**Dimensions per embedding:** {vector_dimensions}")
-            st.caption(
-                "Each vector represents one text chunk. Vectors are currently "
-                "kept in session memory and are not permanently stored."
-            )
-
-            st.subheader("Test semantic search")
-            search_question = st.text_input(
-                "Enter a question to search the document:",
-                key="semantic_search_question",
-            )
-
-            if st.button("Find relevant chunks") and search_question.strip():
-                try:
-                    client = OpenAI(api_key=API_KEY)
-                    with st.spinner("Searching the document..."):
-                        results = search_similar_chunks(
-                            client,
-                            search_question,
-                            st.session_state.document_chunks,
-                            st.session_state.document_embeddings,
-                            top_k=4,
-                        )
-
-                    st.success("Most relevant passages found.")
-                    for rank, result in enumerate(results, start=1):
-                        st.markdown(
-                            f"**Result {rank} — {result['source_reference']} — PDF page {result['page']}**"
-                        )
-                        st.caption(
-                            f"Cosine similarity: {result['similarity']:.4f}"
-                        )
-                        st.write(result["text"])
-                        st.divider()
-
-                except Exception as error:
-                    st.error(f"Could not search the document: {error}")
-
-
-
 if not API_KEY:
     st.warning(
         "The OpenAI API key is not configured. "
         "Add OPENAI_API_KEY to the environment variables in Render."
+    )
+    st.stop()
+
+try:
+    with st.spinner(
+        "Preparing the DORA knowledge base (this happens automatically)..."
+    ):
+        dora_index = load_dora_index()
+    st.success(
+        f"DORA is ready — {dora_index['document_pages']} PDF pages and "
+        f"{len(dora_index['document_chunks'])} text chunks indexed."
+    )
+except Exception as error:
+    st.error(f"Could not prepare the DORA knowledge base: {error}")
+    st.stop()
+
+with st.expander("About the indexed document"):
+    st.write("**Document:** Regulation (EU) 2022/2554 — DORA")
+    st.write(f"**PDF pages:** {dora_index['document_pages']}")
+    st.write(f"**Text chunks:** {len(dora_index['document_chunks']):,}")
+    st.write("**Chunk settings:** 1,000 characters with 150-character overlap")
+    st.caption(
+        "The document is downloaded from EUR-Lex and indexed automatically. "
+        "The index is cached in memory for this running app instance."
     )
 
 for message in st.session_state.messages:
@@ -354,8 +293,6 @@ if question:
 
     if not API_KEY:
         st.error("OpenAI API key is missing. Configure it in Render and redeploy.")
-    elif not st.session_state.document_embeddings:
-        st.warning("Upload a PDF, extract its text, and generate embeddings before asking questions.")
     else:
         try:
             client = OpenAI(api_key=API_KEY)
@@ -365,8 +302,8 @@ if question:
                     retrieved_chunks = search_similar_chunks(
                         client,
                         question,
-                        st.session_state.document_chunks,
-                        st.session_state.document_embeddings,
+                        dora_index["document_chunks"],
+                        dora_index["document_embeddings"],
                         top_k=4,
                     )
 
@@ -381,7 +318,7 @@ if question:
 
                     document_context = "\\n\\n".join(context_parts)
                     user_prompt = (
-                        f"Uploaded document: {st.session_state.document_name}\\n\\n"
+                        f"Uploaded document: {dora_index['document_name']}\\n\\n"
                         f"Document excerpts:\\n{document_context}\\n\\n"
                         f"User question: {question}\\n\\n"
                         "Answer using the excerpts above. Cite each legal claim with the "
