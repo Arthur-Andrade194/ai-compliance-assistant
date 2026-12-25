@@ -7,6 +7,8 @@ import streamlit as st
 from openai import OpenAI
 from pypdf import PdfReader
 
+from usage_limits import UsageLimits, check_question
+
 
 st.set_page_config(
     page_title="AI Compliance Assistant",
@@ -16,6 +18,7 @@ st.set_page_config(
 
 MODEL = os.getenv("OPENAI_MODEL", "gpt-6-luna")
 API_KEY = os.getenv("OPENAI_API_KEY")
+LIMITS = UsageLimits.from_environment()
 
 SYSTEM_INSTRUCTIONS = """
 You are an AI Compliance Assistant helping users understand regulatory documents.
@@ -248,6 +251,9 @@ st.markdown(
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+if "question_count" not in st.session_state:
+    st.session_state.question_count = 0
+
 if not API_KEY:
     st.warning(
         "The OpenAI API key is not configured. "
@@ -282,13 +288,22 @@ for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-question = st.chat_input("Ask a question about DORA...")
+# max_chars is not used because the browser then ignores a long paste without a message.
+question = st.chat_input(
+    f"Ask a question about DORA (up to {LIMITS.question_chars:,} characters)..."
+)
 
 if question:
-    st.session_state.messages.append({"role": "user", "content": question})
-
     with st.chat_message("user"):
         st.markdown(question)
+
+    refusal = check_question(question, st.session_state.question_count, LIMITS)
+    if refusal:
+        st.warning(refusal)
+        st.stop()
+
+    st.session_state.question_count += 1
+    st.session_state.messages.append({"role": "user", "content": question})
 
     try:
         client = OpenAI(api_key=API_KEY)
@@ -326,8 +341,14 @@ if question:
                     model=MODEL,
                     instructions=SYSTEM_INSTRUCTIONS,
                     input=user_prompt,
+                    max_output_tokens=LIMITS.output_tokens,
                 )
                 answer = link_legal_references(response.output_text)
+                if response.status == "incomplete":
+                    answer = (
+                        f"{answer}\n\n*This answer was cut short. "
+                        "Try a narrower question.*"
+                    ).strip()
                 st.markdown(answer)
 
                 with st.expander("Retrieved source passages"):
