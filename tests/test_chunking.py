@@ -40,7 +40,8 @@ def test_heading_without_a_title():
 
 
 def test_chunks_name_their_regulation(all_chunks):
-    for key, chunks in all_chunks.items():
-        label = BY_KEY[key].label
-        assert chunks
-        assert all(chunk["source_reference"].startswith(f"{label} ") for chunk in chunks)
+    for language, regulations in all_chunks.items():
+        for key, chunks in regulations.items():
+            label = BY_KEY[language][key].label
+            assert chunks
+            assert all(chunk["source_reference"].startswith(f"{label} ") for chunk in chunks)

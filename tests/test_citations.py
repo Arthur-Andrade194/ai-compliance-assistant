@@ -1,7 +1,7 @@
 import pytest
 
 from citations import link_legal_references, reference_url
-from regulations import BY_KEY, REGULATIONS, load_provisions
+from regulations import REGULATIONS, load_provisions
 
 LINK_STARTS = {
     "dora": "https://eur-lex.europa.eu/eli/reg/2022/2554/oj/eng",
@@ -63,6 +63,48 @@ def test_other_text_is_left_alone(text):
 
 
 def test_every_provision_has_a_link():
-    for regulation in REGULATIONS:
-        for item in load_provisions(regulation):
-            assert reference_url(f"{regulation.label} {item['kind']} {item['number']}")
+    for language, regulations in REGULATIONS.items():
+        page_language = {"en": "/eng#", "es": "/spa#"}[language]
+        for regulation in regulations:
+            for item in load_provisions(regulation):
+                reference = regulation.reference(item["kind"], item["number"])
+                url = reference_url(reference)
+                assert page_language in url and url.endswith(f"_{item['number']}")
+
+
+SPANISH_GDPR = "https://eur-lex.europa.eu/eli/reg/2016/679/2016-05-04/spa"
+SPANISH_AI_ACT = "https://eur-lex.europa.eu/eli/reg/2024/1689/2026-07-27/spa"
+
+
+@pytest.mark.parametrize(
+    "citation, url",
+    [
+        ("RGPD artículo 33", f"{SPANISH_GDPR}#art_33"),
+        ("RGPD, Artículo 33(1)", f"{SPANISH_GDPR}#art_33"),
+        ("RGPD artículo 6, apartado 1, letra f)", f"{SPANISH_GDPR}#art_6"),
+        ("Reglamento de IA artículo 4 bis, apartado 1", f"{SPANISH_AI_ACT}#art_4a"),
+        ("Reglamento de IA artículo 75 quinquies", f"{SPANISH_AI_ACT}#art_75d"),
+        ("Reglamento de IA anexo III, punto 5, letra b)", f"{SPANISH_AI_ACT}#anx_III"),
+        (
+            "NIS2 considerando 102",
+            "https://eur-lex.europa.eu/eli/dir/2022/2555/oj/spa#rct_102",
+        ),
+        # The model may keep the name used in the question.
+        ("GDPR artículo 33", f"{SPANISH_GDPR}#art_33"),
+    ],
+)
+def test_spanish_citation_links_to_the_spanish_text(citation, url):
+    assert link_legal_references(f"[{citation}]") == f"[{citation}]({url})"
+
+
+def test_spanish_citations_sharing_brackets_are_linked_separately():
+    group = "[RGPD artículo 33, apartado 1; RGPD artículo 34]"
+    assert link_legal_references(group) == (
+        f"[RGPD artículo 33, apartado 1]({SPANISH_GDPR}#art_33) "
+        f"[RGPD artículo 34]({SPANISH_GDPR}#art_34)"
+    )
+
+
+def test_spanish_provision_that_does_not_exist_is_not_linked():
+    citation = "[RGPD artículo 33 bis]"
+    assert link_legal_references(citation) == citation

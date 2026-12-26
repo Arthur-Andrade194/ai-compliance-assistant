@@ -1,4 +1,4 @@
-"""Build, save and reuse one searchable index per regulation.
+"""Build, save and reuse one searchable index per regulation and language.
 
 This module does not import Streamlit, so build_index.py and the tests can use it.
 """
@@ -57,7 +57,7 @@ def create_document_chunks(regulation):
     """Create the chunks of a regulation, each from a single Article, Recital or Annex."""
     all_chunks = []
     for provision in load_provisions(regulation):
-        reference = f"{regulation.label} {provision['kind']} {provision['number']}"
+        reference = regulation.reference(provision["kind"], provision["number"])
         all_chunks.extend(
             split_text_into_chunks(provision["text"], reference, provision["title"])
         )
@@ -138,7 +138,7 @@ def save_embeddings(index_path, fingerprint, embeddings):
 
 
 def index_path(regulation):
-    return INDEX_DIR / f"{regulation.key}.npz"
+    return INDEX_DIR / regulation.language / f"{regulation.key}.npz"
 
 
 def load_or_build_index(client, regulation):

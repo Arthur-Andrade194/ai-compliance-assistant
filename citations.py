@@ -1,19 +1,44 @@
-"""Turn the citations in an answer into links."""
+"""Turn the citations in an answer into links, in every language of the app."""
 
 import re
 from functools import lru_cache
 
-from regulations import BY_LABEL, REGULATIONS, load_provisions
+from regulations import (
+    BY_KEY,
+    KIND_NAMES,
+    REGULATIONS,
+    SPANISH_SUFFIXES,
+    load_provisions,
+)
 
 
 ANCHORS = {"Article": "art", "Recital": "rct", "Annex": "anx"}
+LAW_KEYS = {
+    regulation.label: regulation.key
+    for regulations in REGULATIONS.values()
+    for regulation in regulations
+}
+# The word for the kind of provision tells which language a citation is in.
+KINDS = {
+    name.lower(): (language, kind)
+    for language, names in KIND_NAMES.items()
+    for kind, name in names.items()
+}
+SUFFIX_LETTERS = {suffix: letter for letter, suffix in SPANISH_SUFFIXES.items()}
+
+
+def one_of(words):
+    return "|".join(re.escape(word) for word in words)
+
+
 CITATION = (
-    r"(?P<law>" + "|".join(re.escape(law.label) for law in REGULATIONS) + r"),?\s+"
-    r"(?P<kind>Article|Recital|Annex)\s+"
-    r"(?P<number>\d+[a-z]*|[IVXLC]+)\b"
+    rf"(?P<law>{one_of(LAW_KEYS)}),?\s+"
+    rf"(?P<kind>(?i:{one_of(KINDS)}))\s+"
+    rf"(?P<number>\d+(?:\s+(?:{one_of(SUFFIX_LETTERS)})|[a-z]*)|[IVXLC]+)\b"
     r"(?:\s*\([0-9A-Za-z]+\))*"  # paragraph and points, such as (1)(a)
-    # a point written out, such as ", point 5(b)" or ", Section A"
-    r"(?:,?\s+(?:points?|paragraphs?|[Ss]ection)\s+\(?[0-9A-Za-z]+\)?(?:\([0-9A-Za-z]+\))*)?"
+    # parts written out, such as ", point 5(b)", ", Section A" or ", apartado 1, letra a)"
+    r"(?:,?\s+(?:points?|paragraphs?|[Ss]ection|apartados?|párrafos?|letras?|puntos?"
+    r"|incisos?|[Ss]ección)\s+\(?[0-9A-Za-z]+\)?(?:\([0-9A-Za-z]+\))*)*"
 )
 ONE_CITATION = re.compile(CITATION)
 UNNAMED = re.sub(r"\?P<\w+>", "", CITATION)
@@ -40,10 +65,17 @@ def provision_url(regulation, kind, number):
     return f"{page}#{ANCHORS[kind]}_{number}"
 
 
+def citation_url(match):
+    """Return the EUR-Lex link to a matched citation, in the citation's language."""
+    language, kind = KINDS[match["kind"].lower()]
+    digits, *suffix = match["number"].split()
+    number = digits + SUFFIX_LETTERS[suffix[0]] if suffix else digits
+    return provision_url(BY_KEY[language][LAW_KEYS[match["law"]]], kind, number)
+
+
 def reference_url(source_reference):
     """Return the EUR-Lex link to a reference such as "GDPR Article 33"."""
-    match = ONE_CITATION.fullmatch(source_reference)
-    return provision_url(BY_LABEL[match["law"]], match["kind"], match["number"])
+    return citation_url(ONE_CITATION.fullmatch(source_reference))
 
 
 def link_legal_references(answer):
@@ -56,7 +88,7 @@ def link_legal_references(answer):
     def link_group(group):
         linked = []
         for match in ONE_CITATION.finditer(group["citations"]):
-            url = provision_url(BY_LABEL[match["law"]], match["kind"], match["number"])
+            url = citation_url(match)
             linked.append(f"[{match[0]}]({url})" if url else f"[{match[0]}]")
         return " ".join(linked)
 

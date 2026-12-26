@@ -1,4 +1,4 @@
-"""Download the official texts and save them as documents/*.json.
+"""Download the official texts and save them as documents/<language>/*.json.
 
 The app does not run this. Run it by hand after changing a version in regulations.py:
 
@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 import urllib.request
+from itertools import chain
 
 from lxml import html
 
@@ -23,15 +24,20 @@ SOURCE_URL = "http://publications.europa.eu/resource/celex/{celex}"
 ELEMENT_ID = re.compile(r"(?P<kind>art|rct|anx)_(?P<number>[0-9]+[a-z]*|[IVXLC]+)")
 KINDS = {"art": "Article", "rct": "Recital", "anx": "Annex"}
 BLOCK_TAGS = {"p", "div", "table", "tbody", "tr", "td", "hr", "br"}
-HEADING_CLASSES = ("title-article-norm", "oj-ti-art", "title-annex-1")
+HEADING_CLASSES = ("title-article-norm", "oj-ti-art", "title-annex-1", "oj-doc-ti")
 TITLE_CLASSES = ("stitle-article-norm", "oj-sti-art", "title-annex-2")
 # Marks in consolidated texts that show which act a passage comes from, and footnotes.
 SKIPPED_CLASSES = ("modref", "arrow", "footnote", "oj-note")
 
-# The correction in OJ L 127, 23.5.2018, p. 2 also changes a Recital, and consolidated
-# texts have no Recitals. The other corrections are part of the consolidated text.
+HTTP_LANGUAGES = {"en": "eng", "es": "spa"}
+
+# Official corrections that change a Recital, because consolidated texts have no Recitals.
+# The corrections to Articles and Annexes are part of the consolidated text. Sources:
+# English GDPR: OJ L 127, 23.5.2018, p. 2.
+# Spanish GDPR: OJ L 127, 23.5.2018, p. 3, and OJ L 74, 4.3.2021, p. 35.
+# Spanish AI Act: OJ L, 2025/90802, 9.10.2025.
 RECITAL_CORRECTIONS = {
-    ("gdpr", "71"): (
+    ("en", "gdpr", "71"): (
         (
             "interests and rights of the data subject and that prevents, inter alia,",
             "interests and rights of the data subject, and prevent, inter alia,",
@@ -41,13 +47,56 @@ RECITAL_CORRECTIONS = {
             "or processing that results in measures having such an effect",
         ),
     ),
+    ("es", "gdpr", "23"): (
+        (
+            "interesados que residen en la Unión por un responsable",
+            "interesados que se encuentran en la Unión por un responsable",
+        ),
+        (
+            "interesados que residan en la Unión, debe",
+            "interesados que se encuentran en la Unión, debe",
+        ),
+    ),
+    ("es", "gdpr", "24"): (
+        (
+            "interesados que residen en la Unión por un responsable",
+            "interesados que se encuentran en la Unión por un responsable",
+        ),
+    ),
+    ("es", "gdpr", "71"): (
+        (
+            "cualquier forma de tratamiento de los datos personales",
+            "cualquier forma de tratamiento automatizado de los datos personales",
+        ),
+        (
+            "del interesado y se impidan, entre otras cosas,",
+            "del interesado e impedir, entre otras cosas,",
+        ),
+        (
+            "o que den lugar a medidas que produzcan tal efecto",
+            "o tratamiento que dé lugar a medidas que produzcan tal efecto",
+        ),
+    ),
+    ("es", "gdpr", "80"): (
+        (
+            "interesados que residan en la Unión y cuyas",
+            "interesados que se encuentran en la Unión y cuyas",
+        ),
+    ),
+    ("es", "ai_act", "134"): (
+        ("(ultrasuplantaciones)", "(ultrafalsificaciones)"),
+        ("con las ultrasuplantaciones", "con las ultrafalsificaciones"),
+    ),
 }
 
 
-def download(celex):
+def download(celex, language):
     request = urllib.request.Request(
         SOURCE_URL.format(celex=celex),
-        headers={"Accept": "application/xhtml+xml", "Accept-Language": "eng"},
+        headers={
+            "Accept": "application/xhtml+xml",
+            "Accept-Language": HTTP_LANGUAGES[language],
+        },
     )
     with urllib.request.urlopen(request, timeout=120) as response:
         return response.read()
@@ -64,7 +113,8 @@ def table_rows(table):
     """
     rows = []
     spanning = {}  # column: (rows left, text)
-    for row in table.iter("tr"):
+    # Not the rows of a table inside a cell, which only lays out a list.
+    for row in table.xpath("./tr | ./thead/tr | ./tbody/tr"):
         cells = iter(row.findall("td"))
         texts = []
         while True:
@@ -139,7 +189,7 @@ def extract_provisions(content, kinds):
             # One Annex has its title in a second element of the heading class.
             if has_class(child, TITLE_CLASSES) or (
                 has_class(child, HEADING_CLASSES)
-                and not re.match(r"(Article|ANNEX)\s", heading)
+                and not re.match(r"(Article|Artículo|ANNEX|ANEXO)\s", heading)
             ):
                 titles.append(heading)
             if has_class(child, HEADING_CLASSES + TITLE_CLASSES):
@@ -155,11 +205,12 @@ def extract_provisions(content, kinds):
     return provisions
 
 
-def correct_recitals(key, recitals):
+def correct_recitals(regulation, recitals):
     for recital in recitals:
-        for old, new in RECITAL_CORRECTIONS.get((key, recital["number"]), ()):
+        place = (regulation.language, regulation.key, recital["number"])
+        for old, new in RECITAL_CORRECTIONS.get(place, ()):
             if old not in recital["text"]:
-                raise ValueError(f"{key} Recital {recital['number']}: {old!r} not found")
+                raise ValueError(f"{place}: {old!r} not found")
             recital["text"] = recital["text"].replace(old, new)
 
 
@@ -170,7 +221,7 @@ def fetch(regulation):
         (regulation.recitals_celex, {"Recital"}),
         (regulation.articles_celex, {"Article", "Annex"}),
     ):
-        content = download(celex)
+        content = download(celex, regulation.language)
         sources.append(
             {
                 "provides": sorted(kinds),
@@ -182,7 +233,7 @@ def fetch(regulation):
         provisions.extend(extract_provisions(content, kinds))
 
     correct_recitals(
-        regulation.key, [item for item in provisions if item["kind"] == "Recital"]
+        regulation, [item for item in provisions if item["kind"] == "Recital"]
     )
     return {
         "regulation": f"{regulation.name} ({regulation.label})",
@@ -192,12 +243,12 @@ def fetch(regulation):
 
 
 def main():
-    for regulation in REGULATIONS:
+    for regulation in chain.from_iterable(REGULATIONS.values()):
         document = fetch(regulation)
         regulation.document_path.write_text(
             json.dumps(document, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
         )
-        print(f"{regulation.label}: {len(document['provisions'])} provisions")
+        print(f"{regulation.label} ({regulation.language}): {len(document['provisions'])} provisions")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 import os
+from functools import partial
 
 import numpy as np
 import streamlit as st
@@ -6,16 +7,11 @@ from openai import OpenAI
 
 from citations import link_legal_references, reference_url
 from conversation import recent_history
-from regulations import BY_KEY, REGULATIONS
+from regulations import BY_KEY
 from search_index import EMBEDDING_MODEL, chunk_heading, load_or_build_index
+from translations import LANGUAGES, browser_language, translate
 from usage_limits import UsageLimits, check_question
 
-
-st.set_page_config(
-    page_title="AI Compliance Assistant",
-    page_icon="⚖️",
-    layout="centered",
-)
 
 MODEL = os.getenv("OPENAI_MODEL", "gpt-6-luna")
 API_KEY = os.getenv("OPENAI_API_KEY")
@@ -39,9 +35,11 @@ provided do not allow you to answer confidently. Do not fill gaps with assumptio
 or outside knowledge.
 Cite every material legal claim using the exact source reference supplied with
 the excerpt. A citation always names the regulation and uses this exact format:
-[GDPR Article 33], [DORA Recital 47] or [AI Act Annex III].
+{citation_examples}.
 When the excerpt itself shows the paragraph or point number, you may add it to
-the Article number, for example [GDPR Article 33(1)].
+the Article number, for example {paragraph_example}.
+Keep this format, and the names used in the source references, whatever the
+language of the answer.
 Put each citation in its own square brackets.
 Do not cite an Article, Recital or Annex that is only mentioned inside the text of
 an excerpt.
@@ -54,17 +52,37 @@ regulation has no rule on the subject.
 Use earlier messages in the conversation only to understand what the user is
 asking. They are not a factual source: support and cite every legal claim from the
 excerpts supplied with the current question, even if an earlier answer stated it.
-Respond in the same language as the user's question.
+Respond in the same language as the user's question. If its language is unclear,
+respond in {language}.
 Structure the answer clearly and explain relevant compliance implications where
 the excerpts support them.
 Remind users that the response is informational and is not legal advice.
 """
+# What the instructions and the prompt say differently for each language of the app.
+PROMPT_VALUES = {
+    "en": {
+        "language": "English",
+        "citation_examples": "[GDPR Article 33], [DORA Recital 47] or [AI Act Annex III]",
+        "paragraph_example": "[GDPR Article 33(1)]",
+        "citation_example": "[GDPR Article 33]",
+    },
+    "es": {
+        "language": "Spanish",
+        "citation_examples": (
+            "[RGPD artículo 33], [DORA considerando 47] or [Reglamento de IA anexo III]"
+        ),
+        "paragraph_example": "[RGPD artículo 33, apartado 1]",
+        "citation_example": "[RGPD artículo 33]",
+    },
+}
 
 
 @st.cache_resource(show_spinner=False)
-def load_index(regulation_key):
+def load_index(language, regulation_key):
     """Load a regulation's saved index, or build it if there is none that fits."""
-    return load_or_build_index(OpenAI(api_key=API_KEY), BY_KEY[regulation_key])
+    return load_or_build_index(
+        OpenAI(api_key=API_KEY), BY_KEY[language][regulation_key]
+    )
 
 
 def embed_queries(client, queries):
@@ -131,7 +149,7 @@ def retrieve_passages(client, question, history, indexes):
     ]
 
 
-def build_prompt(question, regulations, passages):
+def build_prompt(question, regulations, passages, citation_example):
     """Return the model input for a question, with the passages to answer from."""
     selected = "\n".join(
         f"- {regulation.label}: {regulation.name}. {regulation.note}".rstrip()
@@ -147,15 +165,16 @@ def build_prompt(question, regulations, passages):
         f"User question: {question}\n\n"
         "Answer using the excerpts above. Cite each legal claim with the regulation "
         "and the Article, Recital or Annex of its excerpt, for example "
-        "[GDPR Article 33]. Do not guess a legal reference."
+        f"{citation_example}. Do not guess a legal reference."
     )
 
 
 def show_answer(message):
     """Show an answer with its links, the regulations searched and the passages used."""
     st.markdown(link_legal_references(message["content"]))
-    st.caption(f"Searched: {', '.join(message['searched'])}")
-    with st.expander("Source passages"):
+    labels = ", ".join(regulations[key].label for key in message["searched"])
+    st.caption(text("searched", regulations=labels))
+    with st.expander(text("passages")):
         for passage in message["passages"]:
             reference = passage["source_reference"]
             title = f" — {passage['title']}" if passage["title"] else ""
@@ -164,15 +183,38 @@ def show_answer(message):
             st.markdown(passage["text"].replace("\n", "  \n"))
 
 
+def remember_language():
+    """Keep the chosen language in the page address, for a reload or a shared link."""
+    st.query_params["lang"] = st.session_state.language
+
+
 def ask_example(example):
     st.session_state.example_question = example
 
 
-st.title("AI Compliance Assistant")
-st.markdown(
-    "Ask a question about EU digital regulation. Answers cite the exact Article, "
-    "Recital or Annex and link to the official text."
-)
+if "language" not in st.session_state:
+    requested = st.query_params.get("lang")
+    st.session_state.language = (
+        requested if requested in LANGUAGES else browser_language(st.context.locale)
+    )
+
+with st.container(horizontal=True, horizontal_alignment="right"):
+    language = st.segmented_control(
+        "Language / Idioma",
+        options=list(LANGUAGES),
+        format_func=LANGUAGES.get,
+        required=True,
+        key="language",
+        label_visibility="collapsed",
+        on_change=remember_language,
+    )
+
+text = partial(translate, language)
+regulations = BY_KEY[language]
+
+st.set_page_config(page_title=text("title"), page_icon="⚖️", layout="centered")
+st.title(text("title"))
+st.markdown(text("introduction"))
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -181,28 +223,23 @@ if "question_count" not in st.session_state:
     st.session_state.question_count = 0
 
 if not API_KEY:
-    st.warning(
-        "The OpenAI API key is not configured. "
-        "Add OPENAI_API_KEY to the environment variables in Render."
-    )
+    st.warning(text("missing_key"))
     st.stop()
 
 try:
-    with st.spinner("Preparing the regulations (this happens automatically)..."):
-        all_indexes = {
-            regulation.key: load_index(regulation.key) for regulation in REGULATIONS
-        }
+    with st.spinner(text("preparing")):
+        indexes = {key: load_index(language, key) for key in regulations}
 except Exception as error:
-    st.error(f"Could not prepare the regulations: {error}")
+    st.error(text("preparing_failed", error=error))
     st.stop()
 
-with st.expander("About the regulations"):
-    for regulation in REGULATIONS:
+with st.expander(text("about")):
+    for regulation in regulations.values():
         st.markdown(
             f"**{regulation.label}** — {regulation.name}  \n"
             f"{regulation.topic}.  \n"
             f"{regulation.version}. {regulation.amendments} "
-            f"[Read it on EUR-Lex]({regulation.articles_url})"
+            f"[{text('read_official_text')}]({regulation.articles_url})"
         )
         if regulation.note:
             st.caption(regulation.note)
@@ -210,23 +247,23 @@ with st.expander("About the regulations"):
 # The selector sits next to the question box, so it stays in view during a long chat.
 with st.bottom:
     selected_keys = st.pills(
-        "Regulations to search",
-        options=list(BY_KEY),
-        default=list(BY_KEY),
-        format_func=lambda key: BY_KEY[key].label,
+        text("selector"),
+        options=list(regulations),
+        default=list(regulations),
+        format_func=lambda key: regulations[key].label,
         selection_mode="multi",
         key="selected_regulations",
-        help="Click a regulation to include it or leave it out.",
+        help=text("selector_help"),
     )
     # max_chars is not used because the browser then ignores a long paste without a message.
     typed_question = st.chat_input(
-        f"Ask a question (up to {LIMITS.question_chars:,} characters)..."
+        text("ask", maximum=LIMITS.question_chars)
         if selected_keys
-        else "Select at least one regulation above",
+        else text("nothing_selected"),
         disabled=not selected_keys,
     )
 
-selected = [regulation for regulation in REGULATIONS if regulation.key in selected_keys]
+selected = [regulations[key] for key in regulations if key in selected_keys]
 question = typed_question or st.session_state.pop("example_question", None)
 
 for message in st.session_state.messages:
@@ -237,7 +274,7 @@ for message in st.session_state.messages:
             st.markdown(message["content"])
 
 if selected and not question and not st.session_state.messages:
-    st.markdown("**Try one of these:**")
+    st.markdown(f"**{text('examples')}**")
     for regulation in selected:
         st.button(
             regulation.example_question,
@@ -252,7 +289,8 @@ if question and selected:
 
     refusal = check_question(question, st.session_state.question_count, LIMITS)
     if refusal:
-        st.warning(refusal)
+        reason, values = refusal
+        st.warning(text(reason, **values))
         st.stop()
 
     st.session_state.question_count += 1
@@ -261,34 +299,34 @@ if question and selected:
 
     try:
         client = OpenAI(api_key=API_KEY)
+        prompt_values = PROMPT_VALUES[language]
 
         with st.chat_message("assistant"):
-            with st.spinner("Finding relevant passages and preparing an answer..."):
+            with st.spinner(text("answering")):
                 passages = retrieve_passages(
                     client,
                     question,
                     history,
-                    [all_indexes[regulation.key] for regulation in selected],
+                    [indexes[regulation.key] for regulation in selected],
                 )
-                user_prompt = build_prompt(question, selected, passages)
+                user_prompt = build_prompt(
+                    question, selected, passages, prompt_values["citation_example"]
+                )
 
                 response = client.responses.create(
                     model=MODEL,
-                    instructions=SYSTEM_INSTRUCTIONS,
+                    instructions=SYSTEM_INSTRUCTIONS.format(**prompt_values),
                     input=[*history, {"role": "user", "content": user_prompt}],
                     max_output_tokens=LIMITS.output_tokens,
                 )
                 answer = response.output_text
                 if response.status == "incomplete":
-                    answer = (
-                        f"{answer}\n\n*This answer was cut short. "
-                        "Try a narrower question.*"
-                    ).strip()
+                    answer = f"{answer}\n\n*{text('cut_short')}*".strip()
 
             message = {
                 "role": "assistant",
                 "content": answer,
-                "searched": [regulation.label for regulation in selected],
+                "searched": [regulation.key for regulation in selected],
                 "passages": passages,
             }
             show_answer(message)
@@ -296,4 +334,4 @@ if question and selected:
         st.session_state.messages.append(message)
 
     except Exception as error:
-        st.error(f"Could not generate a document-based response: {error}")
+        st.error(text("answer_failed", error=error))

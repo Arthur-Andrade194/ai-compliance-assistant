@@ -1,3 +1,5 @@
+from itertools import chain
+
 import numpy as np
 import pytest
 
@@ -6,7 +8,7 @@ import search_index
 from conftest import FakeOpenAI
 from regulations import BY_KEY, REGULATIONS
 
-LAW = BY_KEY["gdpr"]
+LAW = BY_KEY["en"]["gdpr"]
 
 
 @pytest.fixture
@@ -53,9 +55,15 @@ def test_changed_title_rebuilds_the_index(provisions):
 
 
 def test_each_regulation_has_its_own_index(provisions):
-    start(BY_KEY["gdpr"])
-    assert start(BY_KEY["nis2"])[1] == 2
-    assert start(BY_KEY["gdpr"])[1] == 0
+    start(BY_KEY["en"]["gdpr"])
+    assert start(BY_KEY["en"]["nis2"])[1] == 2
+    assert start(BY_KEY["en"]["gdpr"])[1] == 0
+
+
+def test_each_language_has_its_own_index(provisions):
+    start(BY_KEY["en"]["dora"])
+    assert start(BY_KEY["es"]["dora"])[1] == 2
+    assert start(BY_KEY["en"]["dora"])[1] == 0
 
 
 def test_changed_chunking_rebuilds_the_index(provisions, monkeypatch):
@@ -96,8 +104,8 @@ def test_build_script_saves_the_index_for_the_first_start(provisions, monkeypatc
     monkeypatch.setattr(build_index, "OpenAI", lambda api_key: FakeOpenAI())
     build_index.main()
     output = capsys.readouterr().out
-    for regulation in REGULATIONS:
-        assert f"Built the {regulation.label} index: 2 chunks" in output
+    for regulation in chain.from_iterable(REGULATIONS.values()):
+        assert f"Built the {regulation.label} index ({regulation.language}): 2 chunks" in output
         assert start(regulation)[1] == 0
 
 

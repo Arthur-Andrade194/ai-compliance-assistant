@@ -40,7 +40,7 @@ def excerpt_labels(client):
 
 def test_restarted_app_embeds_only_the_question(start_app, all_chunks):
     _, first_client = start_app()
-    assert len(first_client.embedded_texts) == sum(map(len, all_chunks.values()))
+    assert len(first_client.embedded_texts) == sum(map(len, all_chunks["en"].values()))
 
     app, second_client = start_app()
     assert second_client.embedded_texts == []
@@ -97,7 +97,7 @@ def test_example_question_can_be_clicked(start_app):
     [button] = app.button
     button.click().run()
     assert not app.exception and not app.error
-    assert client.embedded_texts[-1] == BY_KEY["gdpr"].example_question
+    assert client.embedded_texts[-1] == BY_KEY["en"]["gdpr"].example_question
     assert [message["role"] for message in app.session_state.messages] == [
         "user",
         "assistant",
