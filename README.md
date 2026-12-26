@@ -137,7 +137,7 @@ The app has no login, so these limits restrict how much visitors can spend on Op
 | `MAX_QUESTION_CHARS` | 500 | Characters in one question |
 | `MAX_OUTPUT_TOKENS` | 4000 | Tokens OpenAI may generate per answer, including reasoning tokens |
 
-The step that picks the Articles is a separate, small request to the same model, with its own limit of 2,000 tokens.
+The step that picks the Articles is a separate, small request to the same model, with its own limit of 4,000 tokens. It is repeated once if it picks nothing.
 
 Setting either question limit to `0` stops all questions. An invalid value falls back to the default. A question counts as soon as it is accepted, even if the answer then fails.
 

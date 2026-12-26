@@ -92,6 +92,12 @@ def test_model_is_told_not_to_mention_excerpts(start_app):
     assert "excerpt" not in request["input"][-1]["content"].lower()
 
 
+def test_model_knows_the_date(start_app):
+    app, client = start_app()
+    app.chat_input[0].set_value("Does the AI Act apply already?").run()
+    assert re.match(r"Today's date: 20\d\d-\d\d-\d\d\n", client.requests[-1]["input"][-1]["content"])
+
+
 def test_nothing_selected_disables_the_question_box(start_app):
     app, client = start_app()
     app.pills[0].set_value([]).run()

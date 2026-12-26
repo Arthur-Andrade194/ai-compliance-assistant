@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone
 from functools import partial
 
 import streamlit as st
@@ -56,6 +57,7 @@ example "Under the GDPR, you must..." or "DORA requires...".
 The user does not see how the legal texts reach you. Never mention excerpts,
 passages, fragments, sources provided or supplied texts, in any language, and never
 describe what they do or do not say, show or establish.
+Use today's date to say whether a rule already applies or will apply later.
 If you cannot answer all or part of the question, say so once, plainly, in terms of
 the law or the user's situation, for example "I couldn't find a rule on this in the
 selected regulations" or "That depends on whether the file contained personal
@@ -104,6 +106,7 @@ def build_prompt(question, regulations, passages, citation_example):
         for number, passage in enumerate(passages, start=1)
     )
     return (
+        f"Today's date: {datetime.now(timezone.utc):%Y-%m-%d}\n\n"
         f"Selected regulations:\n{selected}\n\n"
         f"Legal texts:\n{legal_texts}\n\n"
         f"User question: {question}\n\n"

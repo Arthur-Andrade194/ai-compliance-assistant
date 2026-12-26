@@ -22,9 +22,11 @@ class FakeOpenAI:
     """Picks the provisions it is given, and embeds every query as the same vector."""
 
     def __init__(self, provisions=(), search_text="In legal terms.", output=None):
-        self.output = output or json.dumps(
+        output = output or json.dumps(
             {"provisions": list(provisions), "search_text": search_text}
         )
+        # The last output is repeated.
+        self.outputs = output if isinstance(output, list) else [output]
         self.requests = []
         self.queries = []
         self.responses = SimpleNamespace(create=self._respond)
@@ -32,9 +34,10 @@ class FakeOpenAI:
 
     def _respond(self, **kwargs):
         self.requests.append(kwargs)
-        if isinstance(self.output, Exception):
-            raise self.output
-        return SimpleNamespace(output_text=self.output, status="completed")
+        output = self.outputs[min(len(self.requests), len(self.outputs)) - 1]
+        if isinstance(output, Exception):
+            raise output
+        return SimpleNamespace(output_text=output, status="completed")
 
     def _embed(self, model, input):
         self.queries.append(input)
@@ -101,6 +104,28 @@ def test_model_chooses_from_all_articles_and_annexes_of_the_selection(indexes):
     )
     assert "\nDORA Article 64: " in contents
     assert "AI Act" not in contents and "Recital" not in contents
+    schema = client.requests[0]["text"]["format"]["schema"]
+    allowed = schema["properties"]["provisions"]["items"]["enum"]
+    assert allowed == list(list_provisions(indexes["en"][:2]))
+
+
+def test_allowed_references_fit_the_limits_of_openai(indexes):
+    # At most 1,000 values, and 15,000 characters together if there are more than 250.
+    for language in indexes.values():
+        allowed = list_provisions(language)
+        assert len(allowed) <= 1000
+        assert sum(map(len, allowed)) <= 15000
+
+
+@pytest.mark.parametrize(
+    "first", [RuntimeError("down"), '{"provisions": [], "search_text": "First try."}']
+)
+def test_choosing_is_tried_again_if_it_finds_nothing(indexes, first):
+    second = '{"provisions": ["AI Act Article 50"], "search_text": "Second try."}'
+    client = FakeOpenAI(output=[first, second])
+    passages = find(client, indexes["en"], "Must I say it's a bot?")
+    assert passages[0]["source_reference"] == "AI Act Article 50"
+    assert client.queries == [["Second try.", "Must I say it's a bot?"]]
 
 
 def test_invented_repeated_and_excess_references_are_dropped(indexes):
@@ -126,6 +151,7 @@ def test_search_works_alone_when_choosing_fails(indexes, output):
         ["What is a breach?\nAnd who do I tell?", "And who do I tell?"]
     ]
     assert len(passages) == 12
+    assert len(client.requests) == 2
 
 
 def test_recitals_cannot_take_the_places_of_articles(indexes):
