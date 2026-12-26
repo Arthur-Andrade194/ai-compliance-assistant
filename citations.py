@@ -31,14 +31,19 @@ def one_of(words):
     return "|".join(re.escape(word) for word in words)
 
 
+# What connects several parts of a provision, as in "(1), (4)" or "apartados 1, 2 y 4".
+JOIN = r"(?:\s*[,–-]\s*(?:(?:and|or|y|e|o)\s+)?|\s+(?:and|or|to|y|e|o|a)\s+)"
+
 CITATION = (
     rf"(?P<law>{one_of(LAW_KEYS)}),?\s+"
     rf"(?P<kind>(?i:{one_of(KINDS)}))\s+"
     rf"(?P<number>\d+(?:\s+(?:{one_of(SUFFIX_LETTERS)})|[a-z]*)|[IVXLC]+)\b"
-    r"(?:\s*\([0-9A-Za-z]+\))*"  # paragraph and points, such as (1)(a)
+    # paragraphs and points, such as (1)(a), (1)–(2) or (1), (4)
+    rf"(?:(?:{JOIN}|\s*)\([0-9A-Za-z]+\))*"
     # parts written out, such as ", point 5(b)", ", Section A" or ", apartado 1, letra a)"
     r"(?:,?\s+(?:points?|paragraphs?|[Ss]ection|apartados?|párrafos?|letras?|puntos?"
-    r"|incisos?|[Ss]ección)\s+\(?[0-9A-Za-z]+\)?(?:\([0-9A-Za-z]+\))*)*"
+    r"|incisos?|[Ss]ección)\s+\(?[0-9A-Za-z]+\)?(?:\([0-9A-Za-z]+\))*"
+    rf"(?:{JOIN}\(?(?:\d+|[a-z])\)?(?![0-9A-Za-z]))*)*"
 )
 ONE_CITATION = re.compile(CITATION)
 UNNAMED = re.sub(r"\?P<\w+>", "", CITATION)

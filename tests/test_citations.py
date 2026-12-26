@@ -21,6 +21,9 @@ LINK_STARTS = {
         ("NIS2 Annex I", "nis2", "anx_I"),
         ("AI Act Article 4a", "ai_act", "art_4a"),
         ("AI Act Annex III, point 5(b)", "ai_act", "anx_III"),
+        ("NIS2 Article 21(1)–(2), (4)", "nis2", "art_21"),
+        ("DORA Article 30(2)(c) and (d)", "dora", "art_30"),
+        ("GDPR Article 6, paragraphs 1 and 4", "gdpr", "art_6"),
     ],
 )
 def test_citation_links_to_the_cited_provision(citation, key, anchor):
@@ -82,6 +85,8 @@ SPANISH_AI_ACT = "https://eur-lex.europa.eu/eli/reg/2024/1689/2026-07-27/spa"
         ("RGPD artículo 33", f"{SPANISH_GDPR}#art_33"),
         ("RGPD, Artículo 33(1)", f"{SPANISH_GDPR}#art_33"),
         ("RGPD artículo 6, apartado 1, letra f)", f"{SPANISH_GDPR}#art_6"),
+        ("RGPD artículo 33, apartados 1, 2, 4 y 5", f"{SPANISH_GDPR}#art_33"),
+        ("RGPD artículo 6, apartado 1, letras a), b) y f)", f"{SPANISH_GDPR}#art_6"),
         ("Reglamento de IA artículo 4 bis, apartado 1", f"{SPANISH_AI_ACT}#art_4a"),
         ("Reglamento de IA artículo 75 quinquies", f"{SPANISH_AI_ACT}#art_75d"),
         ("Reglamento de IA anexo III, punto 5, letra b)", f"{SPANISH_AI_ACT}#anx_III"),
@@ -102,6 +107,14 @@ def test_spanish_citations_sharing_brackets_are_linked_separately():
     assert link_legal_references(group) == (
         f"[RGPD artículo 33, apartado 1]({SPANISH_GDPR}#art_33) "
         f"[RGPD artículo 34]({SPANISH_GDPR}#art_34)"
+    )
+
+
+def test_lists_of_parts_end_at_the_next_citation():
+    group = "[RGPD artículo 33, apartados 1 y 2, RGPD artículo 34, apartado 1]"
+    assert link_legal_references(group) == (
+        f"[RGPD artículo 33, apartados 1 y 2]({SPANISH_GDPR}#art_33) "
+        f"[RGPD artículo 34, apartado 1]({SPANISH_GDPR}#art_34)"
     )
 
 

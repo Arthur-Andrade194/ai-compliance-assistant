@@ -109,7 +109,7 @@ def test_follow_up_uses_history_for_retrieval_and_answer(fake_openai, chat):
     assert fake_openai.embedding_inputs[1] == [f"{first}\n{follow_up}", follow_up]
 
     # Choosing the provisions also needs to know what the follow-up refers to.
-    assert [message["content"] for message in fake_openai.pick_inputs[1]] == [
+    assert [message["content"] for message in fake_openai.pick_inputs[-1]] == [
         first, first_answer, follow_up,
     ]
 
