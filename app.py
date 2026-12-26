@@ -7,6 +7,7 @@ from openai import OpenAI
 
 from citations import link_legal_references, reference_url
 from conversation import recent_history
+from interface import LOGO, STYLESHEET, SYMBOL, example_html, footer_html, sample_html
 from regulations import BY_KEY
 from retrieval import DEFAULT_MODEL, find_passages
 from search_index import chunk_heading, load_or_build_index
@@ -142,32 +143,73 @@ def ask_example(example):
     st.session_state.example_question = example
 
 
+def start_again():
+    """Clear the chat. The question count stays, so this does not reset the limit."""
+    st.session_state.messages = []
+
+
+def show_new_chat_button():
+    new_chat.button(text("new_chat"), icon=":material/add:", on_click=start_again)
+
+
+def chat_bubble(role):
+    return st.chat_message(role, avatar=str(SYMBOL) if role == "assistant" else None)
+
+
 if "language" not in st.session_state:
     requested = st.query_params.get("lang")
     st.session_state.language = (
         requested if requested in LANGUAGES else browser_language(st.context.locale)
     )
 
-with st.container(horizontal=True, horizontal_alignment="right"):
-    language = st.segmented_control(
-        "Language / Idioma",
-        options=list(LANGUAGES),
-        format_func=LANGUAGES.get,
-        required=True,
-        key="language",
-        label_visibility="collapsed",
-        on_change=remember_language,
-    )
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+# A question that was just sent is already in the session state at this point.
+started = bool(
+    st.session_state.messages
+    or st.session_state.get("question")
+    or st.session_state.get("example_question")
+)
+
+st.html(STYLESHEET)
+with st.container(
+    horizontal=True,
+    horizontal_alignment="distribute",
+    vertical_alignment="center",
+    key="topbar",
+):
+    st.html(LOGO, width="content")
+    with st.container(horizontal=True, horizontal_alignment="right", width="content"):
+        new_chat = st.empty()
+        language = st.segmented_control(
+            "Language / Idioma",
+            options=list(LANGUAGES),
+            format_func=LANGUAGES.get,
+            required=True,
+            key="language",
+            label_visibility="collapsed",
+            on_change=remember_language,
+        )
 
 text = partial(translate, language)
 regulations = BY_KEY[language]
 
-st.set_page_config(page_title=text("title"), page_icon="⚖️", layout="centered")
-st.title(text("title"))
-st.markdown(text("introduction"))
+st.set_page_config(page_title=text("title"), page_icon=str(SYMBOL), layout="wide")
 
-if "messages" not in st.session_state:
-    st.session_state.messages = []
+if st.session_state.messages:
+    show_new_chat_button()
+
+# Emptying this placeholder removes the whole start screen when the first question is sent.
+placeholder = st.empty()
+start_screen = None if started else placeholder.container()
+if start_screen:
+    with start_screen, st.container(key="hero"):
+        promise, sample = st.columns(2, gap="large", vertical_alignment="center")
+        with promise:
+            st.title(text("headline"), anchor=False)
+            st.markdown(text("introduction"))
+        sample.html(sample_html(language))
 
 if "question_count" not in st.session_state:
     st.session_state.question_count = 0
@@ -182,17 +224,6 @@ try:
 except Exception as error:
     st.error(text("preparing_failed", error=error))
     st.stop()
-
-with st.expander(text("about")):
-    for regulation in regulations.values():
-        st.markdown(
-            f"**{regulation.label}** — {regulation.name}  \n"
-            f"{regulation.topic}.  \n"
-            f"{regulation.version}. {regulation.amendments} "
-            f"[{text('read_official_text')}]({regulation.articles_url})"
-        )
-        if regulation.note:
-            st.caption(regulation.note)
 
 # The selector sits next to the question box, so it stays in view during a long chat.
 with st.bottom:
@@ -211,31 +242,50 @@ with st.bottom:
         if selected_keys
         else text("nothing_selected"),
         disabled=not selected_keys,
+        key="question",
     )
+    st.html(footer_html(language))
 
 selected = [regulations[key] for key in regulations if key in selected_keys]
 question = typed_question or st.session_state.pop("example_question", None)
 
-for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
+if start_screen:
+    with start_screen:
+        if selected:
+            with st.container(key="examples"):
+                st.markdown(f"**{text('examples')}**")
+                with st.container(key="example_cards"):
+                    for regulation in selected:
+                        with st.container(key=f"card_{regulation.key}"):
+                            st.html(example_html(regulation))
+                            st.button(
+                                regulation.example_question,
+                                key=f"example_{regulation.key}",
+                                on_click=ask_example,
+                                args=(regulation.example_question,),
+                            )
+        with st.expander(text("about")):
+            for regulation in regulations.values():
+                st.markdown(
+                    f"**{regulation.label}** — {regulation.name}  \n"
+                    f"{regulation.topic}.  \n"
+                    f"{regulation.version}. {regulation.amendments} "
+                    f"[{text('read_official_text')}]({regulation.articles_url})"
+                )
+                if regulation.note:
+                    st.caption(regulation.note)
+
+conversation = st.container(key="conversation")
+for number, message in enumerate(st.session_state.messages):
+    with conversation, chat_bubble(message["role"]):
         if message["role"] == "assistant":
             show_answer(message)
         else:
-            st.markdown(message["content"])
-
-if selected and not question and not st.session_state.messages:
-    st.markdown(f"**{text('examples')}**")
-    for regulation in selected:
-        st.button(
-            regulation.example_question,
-            key=f"example_{regulation.key}",
-            on_click=ask_example,
-            args=(regulation.example_question,),
-        )
+            st.container(key=f"user_{number}").markdown(message["content"])
 
 if question and selected:
-    with st.chat_message("user"):
-        st.markdown(question)
+    with conversation, chat_bubble("user"):
+        st.container(key="user_new").markdown(question)
 
     refusal = check_question(question, st.session_state.question_count, LIMITS)
     if refusal:
@@ -245,13 +295,14 @@ if question and selected:
 
     st.session_state.question_count += 1
     history = recent_history(st.session_state.messages)
+    first_question = not st.session_state.messages
     st.session_state.messages.append({"role": "user", "content": question})
 
     try:
         client = OpenAI(api_key=API_KEY)
         prompt_values = PROMPT_VALUES[language]
 
-        with st.chat_message("assistant"):
+        with conversation, chat_bubble("assistant"):
             with st.spinner(text("answering")):
                 passages = find_passages(
                     client,
@@ -286,3 +337,6 @@ if question and selected:
 
     except Exception as error:
         st.error(text("answer_failed", error=error))
+
+    if first_question:
+        show_new_chat_button()

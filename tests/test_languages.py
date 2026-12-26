@@ -13,8 +13,8 @@ from conftest import FakeOpenAI
 from regulations import BY_KEY
 from translations import TEXTS, browser_language, translate
 
-SPANISH_TITLE = TEXTS["es"]["title"]
-ENGLISH_TITLE = TEXTS["en"]["title"]
+SPANISH_TITLE = TEXTS["es"]["headline"]
+ENGLISH_TITLE = TEXTS["en"]["headline"]
 
 
 @pytest.fixture
@@ -119,7 +119,7 @@ def test_changing_the_language_keeps_the_chat_and_the_selection(client):
 
     choose(app, "en")
     assert app.query_params["lang"] == "en"
-    assert app.title[0].value == ENGLISH_TITLE
+    assert app.pills[0].label == TEXTS["en"]["selector"]
     assert app.pills[0].value == ["gdpr"]
     assert app.session_state.question_count == 1
     # The earlier answer keeps its Spanish citation and link.

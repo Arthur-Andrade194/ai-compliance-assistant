@@ -1,0 +1,230 @@
+/* Styles on top of the theme in .streamlit/config.toml. Classes that start with
+   "st-key-" come from the key of an element in app.py. The data-testid names belong to
+   Streamlit and can change, so check the page when updating it. */
+:root {
+  --green: #5d866c;
+  --tan: #c2a68c;
+  --sand: #e6d8c3;
+  --cream: #f5f5f0;
+  --ink: #1f2e26;
+  --green-dark: #33543f;
+  --muted: #55574a;
+  --line: #d0bda3;
+}
+
+/* Page */
+[data-testid="stHeader"] { background: transparent; pointer-events: none; }
+[data-testid="stHeader"] * { pointer-events: auto; }
+[data-testid="stMainBlockContainer"] {
+  max-width: 1160px;
+  padding: 1.25rem 2rem 2rem;
+}
+[data-testid="stBottomBlockContainer"] {
+  max-width: 1160px;
+  padding: 0.75rem 2rem 0.9rem;
+}
+[data-testid="stBottom"] > div { background: var(--sand); border-top: 1px solid var(--line); }
+/* A conversation reads better in a narrower column. */
+[data-testid="stMain"]:has(.st-key-conversation [data-testid="stChatMessage"])
+  :is([data-testid="stMainBlockContainer"], [data-testid="stBottomBlockContainer"]) {
+  max-width: 900px;
+}
+a:focus-visible, button:focus-visible { outline: 3px solid var(--green-dark); outline-offset: 2px; }
+
+/* Top bar */
+.st-key-topbar { padding-bottom: 0.9rem; border-bottom: 1px solid var(--line); }
+.logo { display: block; width: auto; height: 46px; }
+.st-key-topbar button { min-height: 40px; }
+.st-key-topbar [data-testid="stButtonGroup"] button { background: transparent; border-color: var(--tan); }
+.st-key-topbar [data-testid="stButtonGroup"] button[aria-checked="true"] {
+  background: var(--cream);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Start screen: the promise, and a picture of what the app does */
+.st-key-hero { padding-top: 0.75rem; }
+.st-key-hero h1 {
+  padding: 0;
+  font-size: clamp(2.2rem, 3.6vw, 3.2rem);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+.st-key-hero [data-testid="stMarkdown"] p {
+  max-width: 30em;
+  margin-top: 0.5rem;
+  font-size: 1.125rem;
+  line-height: 1.6;
+}
+.sample {
+  position: relative;
+  margin: 0;
+  padding: 1.25rem 1.35rem 1.35rem;
+  background: var(--green);
+  border-radius: 1.75rem;
+}
+.sample p { margin: 0; font-size: 0.96rem; line-height: 1.5; }
+.sample figcaption {
+  position: absolute;
+  top: 1.75rem;
+  left: 1.6rem;
+  color: #fff;
+  font-weight: 600;
+}
+.sample-question {
+  width: fit-content;
+  max-width: 72%;
+  margin-left: auto !important;
+  padding: 0.75rem 1rem;
+  background: var(--sand);
+  border-radius: 1.1rem 1.1rem 0.25rem 1.1rem;
+}
+.sample-answer {
+  position: relative;
+  z-index: 1;
+  max-width: 86%;
+  margin-top: 0.75rem;
+  padding: 0.85rem 1.1rem 0.9rem;
+  background: var(--cream);
+  border-radius: 0.25rem 1.1rem 1.1rem 1.1rem;
+  box-shadow: 0 10px 24px rgb(31 46 38 / 22%);
+}
+.sample-law {
+  margin: -0.7rem 0 0 14%;
+  padding: 1.4rem 1.2rem 0.9rem;
+  background: #fffefa;
+  border-radius: 0.3rem;
+  font-family: Georgia, "Times New Roman", serif;
+}
+.sample-law mark { padding: 0.1em 0; background: #ead3bb; color: inherit; }
+
+/* Citations: the links to the official text */
+.sample-answer a,
+[data-testid="stChatMessage"] a[href*="eur-lex.europa.eu"] {
+  display: inline-block;
+  padding: 0 0.55em;
+  background: #dbe5da;
+  border-radius: 0.5em;
+  color: var(--green-dark);
+  font-size: 0.92em;
+  font-weight: 600;
+  text-decoration: none;
+}
+.sample-answer a { margin-top: 0.5rem; }
+.sample-answer a:hover,
+[data-testid="stChatMessage"] a[href*="eur-lex.europa.eu"]:hover {
+  background: var(--green-dark);
+  color: #fff;
+}
+
+/* Example questions: the whole card is the button */
+.st-key-example_cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  align-items: stretch;
+  gap: 0.9rem;
+}
+[class*="st-key-card_"] {
+  position: relative;
+  justify-content: space-between;
+  width: auto;
+  min-width: 0;
+  height: auto !important;
+  align-self: stretch;
+  padding: 1rem 1.1rem;
+  background: var(--cream);
+  border-radius: 1rem;
+  transition: transform 0.18s, box-shadow 0.18s;
+}
+[class*="st-key-card_"]:hover { transform: translateY(-3px); box-shadow: 0 10px 22px rgb(31 46 38 / 14%); }
+[class*="st-key-card_"]:has(button:focus-visible) { outline: 3px solid var(--green-dark); outline-offset: 2px; }
+.law { margin: 0; }
+.law strong { display: block; font-family: Manrope, sans-serif; font-size: 1.15rem; letter-spacing: -0.02em; }
+.law span { display: block; color: var(--muted); font-size: 0.875rem; line-height: 1.4; }
+[class*="st-key-card_"] [class*="st-key-example_"] button {
+  justify-content: flex-start;
+  min-height: 0;
+  padding: 0;
+  background: none !important;
+  border: 0;
+  outline: 0 !important;
+  box-shadow: none !important;
+  color: var(--green-dark) !important;
+  text-align: left;
+}
+[class*="st-key-card_"] [class*="st-key-example_"] button > div { justify-content: flex-start; }
+[class*="st-key-card_"] [class*="st-key-example_"] button p { font-weight: 600; line-height: 1.4; }
+[class*="st-key-card_"] [class*="st-key-example_"] button::after { content: ""; position: absolute; inset: 0; border-radius: 1rem; }
+[class*="st-key-card_"] [class*="st-key-example_"],
+[class*="st-key-card_"] [class*="st-key-example_"] :is(.stButton, .stTooltipIcon, .stTooltipHoverTarget) { position: static; }
+
+/* Panels */
+[data-testid="stExpander"] details { background: var(--cream); border: 0; }
+
+/* Conversation */
+[data-testid="stChatMessage"] { padding: 1.1rem 1.25rem; background: var(--cream); border-radius: 1.1rem; }
+/* The visitor's own messages: a dark bubble on the right, without a picture. */
+[data-testid="stChatMessage"]:has([class*="st-key-user_"]) {
+  width: fit-content;
+  max-width: 82%;
+  margin-left: auto;
+  padding-block: 0.8rem;
+  background: var(--green-dark);
+  border-bottom-right-radius: 0.25rem;
+}
+[class*="st-key-user_"] p { color: #fff; }
+[data-testid="stChatMessage"]:has([class*="st-key-user_"]) > :first-child:not(:has([class*="st-key-user_"])) {
+  display: none;
+}
+[data-testid="stCaptionContainer"] p { color: var(--muted); }
+[data-testid="stCaptionContainer"] { opacity: 1; }
+[data-testid="stChatMessage"] [data-testid="stExpander"] details { background: #ebe9df; }
+
+/* Question box */
+.st-key-selected_regulations { width: 100%; }
+.st-key-selected_regulations [data-testid="stButtonGroup"] { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.9rem; }
+.st-key-selected_regulations label { width: auto; min-height: 0; margin: 0; }
+.st-key-selected_regulations [role="toolbar"] button { min-height: 38px; }
+/* Streamlit's own colours for a selected button are more specific than these. */
+.st-key-selected_regulations button[aria-pressed="false"] {
+  background: transparent !important;
+  border-color: var(--tan) !important;
+}
+.st-key-selected_regulations button[aria-pressed="true"] {
+  background: var(--green-dark) !important;
+  border-color: var(--green-dark) !important;
+  color: #fff !important;
+}
+[data-testid="stChatInput"] > div { background: #fffefa; border: 1.5px solid var(--green); }
+[data-testid="stChatInput"] textarea::placeholder {
+  overflow: hidden;
+  color: var(--muted);
+  opacity: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notice { margin: 0; color: var(--muted); font-size: 0.875rem; text-align: center; }
+.notice a { color: var(--green-dark); font-weight: 600; }
+
+@media (max-width: 760px) {
+  [data-testid="stMainBlockContainer"] { padding: 0.9rem 1rem 1.5rem; }
+  [data-testid="stBottomBlockContainer"] { padding: 0.6rem 1rem 0.7rem; }
+  .logo { height: 36px; }
+  /* Only the icon of "New chat" fits here. The text stays for screen readers. */
+  .st-key-topbar, .st-key-topbar [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; gap: 0.4rem; }
+  .st-key-topbar button { padding-inline: 0.65rem; }
+  .st-key-topbar .stButton p { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .st-key-hero [data-testid="stHorizontalBlock"] { gap: 1.25rem; }
+  .sample { padding: 1.1rem; border-radius: 1.25rem; }
+  .sample figcaption { position: static; margin-bottom: 0.6rem; }
+  .sample-question, .sample-answer { max-width: 94%; }
+  .sample-law { margin-left: 6%; }
+  .st-key-selected_regulations [data-testid="stWidgetLabel"] { display: none; }
+  [data-testid="stChatMessage"] { padding: 0.9rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [class*="st-key-card_"] { transition: none; }
+  [class*="st-key-card_"]:hover { transform: none; }
+}
