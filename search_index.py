@@ -26,7 +26,7 @@ EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_BATCH_SIZE = 64
 
 
-def split_text_into_chunks(text, source_reference, title,
+def split_text_into_chunks(text, source_reference, title, kind,
                            chunk_size=CHUNK_SIZE, overlap=CHUNK_OVERLAP):
     """Split the text of a provision into overlapping chunks that name their source."""
     chunks = []
@@ -42,6 +42,7 @@ def split_text_into_chunks(text, source_reference, title,
                     "text": chunk_text,
                     "source_reference": source_reference,
                     "title": title,
+                    "kind": kind,
                 }
             )
 
@@ -53,15 +54,26 @@ def split_text_into_chunks(text, source_reference, title,
     return chunks
 
 
+def referenced_provisions(regulation):
+    """Return the provisions of a regulation in full, in the same form as its chunks."""
+    return [
+        {
+            "text": provision["text"],
+            "source_reference": regulation.reference(provision["kind"], provision["number"]),
+            "title": provision["title"],
+            "kind": provision["kind"],
+        }
+        for provision in load_provisions(regulation)
+    ]
+
+
 def create_document_chunks(regulation):
     """Create the chunks of a regulation, each from a single Article, Recital or Annex."""
-    all_chunks = []
-    for provision in load_provisions(regulation):
-        reference = regulation.reference(provision["kind"], provision["number"])
-        all_chunks.extend(
-            split_text_into_chunks(provision["text"], reference, provision["title"])
-        )
-    return all_chunks
+    return [
+        chunk
+        for provision in referenced_provisions(regulation)
+        for chunk in split_text_into_chunks(**provision)
+    ]
 
 
 def chunk_heading(chunk):
@@ -161,6 +173,7 @@ def load_or_build_index(client, regulation):
             logger.warning("Could not save the index to %s: %s", path, error)
 
     return {
+        "provisions": referenced_provisions(regulation),
         "document_chunks": chunks,
         "document_embeddings": embeddings,
         "reused": reused,

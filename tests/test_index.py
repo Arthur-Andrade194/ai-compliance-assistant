@@ -72,7 +72,7 @@ def test_changed_chunking_rebuilds_the_index(provisions, monkeypatch):
     monkeypatch.setattr(
         search_index,
         "split_text_into_chunks",
-        lambda *args: original(*args, chunk_size=5, overlap=1),
+        lambda **provision: original(**provision, chunk_size=5, overlap=1),
     )
     assert start()[1] > 2
 

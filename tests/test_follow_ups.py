@@ -21,6 +21,7 @@ class ScriptedOpenAI:
     def __init__(self):
         self.embedding_inputs = []
         self.response_inputs = []
+        self.pick_inputs = []
         self.answers = []
         self.embeddings = SimpleNamespace(create=self._embed)
         self.responses = SimpleNamespace(create=self._respond)
@@ -39,6 +40,9 @@ class ScriptedOpenAI:
         return vector
 
     def _respond(self, input, **kwargs):
+        if "text" in kwargs:  # the search step, which fails here
+            self.pick_inputs.append(input)
+            raise RuntimeError("no choice")
         self.response_inputs.append(input)
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
@@ -103,6 +107,11 @@ def test_follow_up_uses_history_for_retrieval_and_answer(fake_openai, chat):
     assert not chat.exception and not chat.error
 
     assert fake_openai.embedding_inputs[1] == [f"{first}\n{follow_up}", follow_up]
+
+    # Choosing the provisions also needs to know what the follow-up refers to.
+    assert [message["content"] for message in fake_openai.pick_inputs[1]] == [
+        first, first_answer, follow_up,
+    ]
 
     sent = fake_openai.response_inputs[1]
     # The stored answer is sent without the long link addresses.

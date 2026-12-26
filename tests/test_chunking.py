@@ -3,7 +3,7 @@ from search_index import chunk_heading, embedding_input, split_text_into_chunks
 
 
 def split(text, **kwargs):
-    return split_text_into_chunks(text, "GDPR Article 1", "Subject matter", **kwargs)
+    return split_text_into_chunks(text, "GDPR Article 1", "Subject matter", "Article", **kwargs)
 
 
 def test_short_text_is_one_chunk_with_its_source():
@@ -12,6 +12,7 @@ def test_short_text_is_one_chunk_with_its_source():
             "text": "Some text.",
             "source_reference": "GDPR Article 1",
             "title": "Subject matter",
+            "kind": "Article",
         }
     ]
 
