@@ -32,8 +32,8 @@ def start_app(index_dir, monkeypatch):
     st.cache_resource.clear()
 
 
-def excerpt_labels(client):
-    """Return the regulation of each excerpt in the last prompt."""
+def source_labels(client):
+    """Return the regulation of each legal text in the last prompt."""
     prompt = client.requests[-1]["input"][-1]["content"]
     return re.findall(r"\[Source \d+ \| (DORA|GDPR|NIS2|AI Act) ", prompt)
 
@@ -57,7 +57,7 @@ def test_restarted_app_embeds_only_the_question(start_app, all_chunks):
 def test_all_regulations_are_searched_by_default(start_app):
     app, client = start_app()
     app.chat_input[0].set_value("Who must be notified?").run()
-    assert excerpt_labels(client) == (
+    assert source_labels(client) == (
         ["DORA"] * 3 + ["GDPR"] * 3 + ["NIS2"] * 3 + ["AI Act"] * 3
     )
 
@@ -67,7 +67,7 @@ def test_deselected_regulations_are_not_searched(start_app):
 
     app.pills[0].set_value(["nis2"]).run()
     app.chat_input[0].set_value("Who must be notified?").run()
-    assert excerpt_labels(client) == ["NIS2"] * 4
+    assert source_labels(client) == ["NIS2"] * 4
     assert "applies through each Member State's national law" in (
         client.requests[-1]["input"][-1]["content"]
     )
@@ -75,12 +75,21 @@ def test_deselected_regulations_are_not_searched(start_app):
     app.pills[0].set_value(["gdpr", "ai_act"]).run()
     app.chat_input[0].set_value("And who else?").run()
     assert not app.exception and not app.error
-    assert set(excerpt_labels(client)) == {"GDPR", "AI Act"}
+    assert set(source_labels(client)) == {"GDPR", "AI Act"}
     # Each answer keeps showing what was searched for it.
     assert [c.value for c in app.caption if c.value.startswith("Searched")] == [
         "Searched: NIS2",
         "Searched: GDPR, AI Act",
     ]
+
+
+def test_model_is_told_not_to_mention_excerpts(start_app):
+    app, client = start_app()
+    app.chat_input[0].set_value("My spreadsheet was leaked").run()
+    request = client.requests[-1]
+    assert "Never mention excerpts" in request["instructions"]
+    # The model repeats the words of its prompt, so the prompt avoids this one.
+    assert "excerpt" not in request["input"][-1]["content"].lower()
 
 
 def test_nothing_selected_disables_the_question_box(start_app):
