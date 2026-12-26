@@ -1,30 +1,21 @@
 import os
 from functools import partial
 
-import numpy as np
 import streamlit as st
 from openai import OpenAI
 
 from citations import link_legal_references, reference_url
 from conversation import recent_history
 from regulations import BY_KEY
-from search_index import EMBEDDING_MODEL, chunk_heading, load_or_build_index
+from retrieval import DEFAULT_MODEL, find_passages
+from search_index import chunk_heading, load_or_build_index
 from translations import LANGUAGES, browser_language, translate
 from usage_limits import UsageLimits, check_question
 
 
-MODEL = os.getenv("OPENAI_MODEL", "gpt-6-luna")
+MODEL = os.getenv("OPENAI_MODEL", DEFAULT_MODEL)
 API_KEY = os.getenv("OPENAI_API_KEY")
 LIMITS = UsageLimits.from_environment()
-
-# Passages kept per search. With several regulations selected, each one is searched
-# separately, so a regulation with many similar passages cannot crowd out the others.
-TOP_K = 4
-TOP_K_PER_REGULATION = 3
-# A follow-up runs two searches (question alone, question plus earlier questions).
-# Duplicates are removed, so these are maximums.
-FOLLOW_UP_TOP_K = 3
-FOLLOW_UP_TOP_K_PER_REGULATION = 2
 
 SYSTEM_INSTRUCTIONS = """
 You are an AI Compliance Assistant helping users understand regulatory documents.
@@ -51,6 +42,9 @@ the Article number, for example {paragraph_example}.
 Keep this format, and the names used in the source references, whatever the
 language of the answer.
 Put each citation in its own square brackets.
+Articles and Annexes contain the binding rules. Recitals only explain them. Base duties,
+rights and deadlines on an Article or Annex whenever one is supplied, and cite a Recital
+only for what it adds.
 Do not cite an Article, Recital or Annex that is only mentioned inside another
 legal text.
 Never invent article numbers, recital numbers, quotations, or citations.
@@ -97,70 +91,6 @@ def load_index(language, regulation_key):
     return load_or_build_index(
         OpenAI(api_key=API_KEY), BY_KEY[language][regulation_key]
     )
-
-
-def embed_queries(client, queries):
-    """Return the embedding of each query."""
-    response = client.embeddings.create(
-        model=EMBEDDING_MODEL,
-        input=queries,
-    )
-    return [np.array(item.embedding, dtype=np.float32) for item in response.data]
-
-
-def search_similar_chunks(query_vectors, chunks, embeddings, top_k):
-    """Return the top_k most similar chunks for each query, without duplicates.
-
-    Results of the queries are interleaved, best matches first.
-    """
-    document_matrix = np.array(embeddings, dtype=np.float32)
-    document_norms = np.linalg.norm(document_matrix, axis=1)
-
-    rankings = []
-    for query_vector in query_vectors:
-        dot_products = document_matrix @ query_vector
-        denominators = document_norms * np.linalg.norm(query_vector)
-        similarities = np.divide(
-            dot_products,
-            denominators,
-            out=np.zeros_like(dot_products),
-            where=denominators != 0,
-        )
-        best_indices = np.argsort(similarities)[::-1][:top_k]
-        rankings.append(best_indices)
-
-    # A dict keeps the first occurrence of each chunk, in order.
-    best_indices = dict.fromkeys(index for same_rank in zip(*rankings) for index in same_rank)
-    return [chunks[index] for index in best_indices]
-
-
-def retrieve_passages(client, question, history, indexes):
-    """Find passages in each index, using earlier questions to resolve follow-ups.
-
-    A follow-up is searched both alone and together with the earlier questions, so
-    "what about small firms?" keeps its topic and a change of topic still works.
-    """
-    earlier_questions = [
-        message["content"] for message in history if message["role"] == "user"
-    ]
-    if earlier_questions:
-        queries = ["\n".join([*earlier_questions, question]), question]
-        top_k = FOLLOW_UP_TOP_K if len(indexes) == 1 else FOLLOW_UP_TOP_K_PER_REGULATION
-    else:
-        queries = [question]
-        top_k = TOP_K if len(indexes) == 1 else TOP_K_PER_REGULATION
-
-    query_vectors = embed_queries(client, queries)
-    return [
-        chunk
-        for index in indexes
-        for chunk in search_similar_chunks(
-            query_vectors,
-            index["document_chunks"],
-            index["document_embeddings"],
-            top_k,
-        )
-    ]
 
 
 def build_prompt(question, regulations, passages, citation_example):
@@ -318,8 +248,9 @@ if question and selected:
 
         with st.chat_message("assistant"):
             with st.spinner(text("answering")):
-                passages = retrieve_passages(
+                passages = find_passages(
                     client,
+                    MODEL,
                     question,
                     history,
                     [indexes[regulation.key] for regulation in selected],

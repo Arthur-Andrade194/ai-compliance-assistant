@@ -98,7 +98,7 @@ def test_spanish_question_uses_the_spanish_texts(client):
     app.chat_input[0].set_value("¿A quién hay que notificar?").run()
     assert not app.exception and not app.error
 
-    request = client.requests[0]
+    request = client.requests[-1]
     prompt = request["input"][-1]["content"]
     labels = re.findall(r"\[Source \d+ \| (.+?) (?:artículo|considerando|anexo) ", prompt)
     assert labels == ["DORA"] * 3 + ["RGPD"] * 3 + ["NIS2"] * 3 + ["Reglamento de IA"] * 3

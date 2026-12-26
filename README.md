@@ -7,9 +7,10 @@ An educational AI assistant for regulatory and compliance research. It answers q
 The app uses a Retrieval-Augmented Generation (RAG) pipeline:
 
 1. The visitor selects which regulations to search. All four are selected at first.
-2. The app finds the most relevant passages in each selected regulation, using OpenAI's `text-embedding-3-small` and cosine similarity: four passages with one regulation selected, three from each with several. A follow-up is also searched together with the earlier questions.
-3. It generates an answer from those passages using the OpenAI Responses API. The last three exchanges are included, shortened, so follow-up questions keep their context.
-4. Each citation names its regulation, such as GDPR Article 33(1), and links to that Article, Recital or Annex on EUR-Lex. A paragraph reference links to its Article.
+2. The model reads the list of Articles and Annexes of those regulations and picks up to eight that hold the rules for the question. It connects everyday words to legal ones, so "my excel sheet has been leaked" leads to the Articles on personal data breaches. References that do not exist are dropped, and the picked Articles are used in full.
+3. An embedding search adds similar passages, using OpenAI's `text-embedding-3-small` and cosine similarity: four passages with one regulation selected, three from each with several. Recitals, which explain the rules but are not binding, get one of those places. If step 2 fails, this search works alone.
+4. It generates an answer from those texts using the OpenAI Responses API. The last three exchanges are included, shortened, so follow-up questions keep their context.
+5. Each citation names its regulation, such as GDPR Article 33(1), and links to that Article, Recital or Annex on EUR-Lex. A paragraph reference links to its Article.
 
 ## Languages
 
@@ -96,6 +97,14 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
+## Check the search with real questions
+
+`check_search.py` asks 20 questions in everyday words, ten per language, and checks that the search finds the Articles that answer them. It uses the real OpenAI API, so it needs a key and costs a little. Run it after changing the search, its instructions or the model:
+
+```bash
+python check_search.py
+```
+
 ## Deploy on Render
 
 Create a **Web Service** connected to this GitHub repository.
@@ -127,6 +136,8 @@ The app has no login, so these limits restrict how much visitors can spend on Op
 | `MAX_QUESTIONS_PER_DAY` | 100 | Questions per day from all visitors together, reset at midnight UTC |
 | `MAX_QUESTION_CHARS` | 500 | Characters in one question |
 | `MAX_OUTPUT_TOKENS` | 4000 | Tokens OpenAI may generate per answer, including reasoning tokens |
+
+The step that picks the Articles is a separate, small request to the same model, with its own limit of 2,000 tokens.
 
 Setting either question limit to `0` stops all questions. An invalid value falls back to the default. A question counts as soon as it is accepted, even if the answer then fails.
 

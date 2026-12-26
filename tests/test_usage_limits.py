@@ -33,6 +33,8 @@ def fake_openai(monkeypatch, index_dir):
         return SimpleNamespace(data=[SimpleNamespace(embedding=[1.0, 0.5]) for _ in input])
 
     def respond(**kwargs):
+        if "text" in kwargs:  # the search step, which is not the answer
+            return SimpleNamespace(output_text="", status="completed")
         fake.answers.append(kwargs)
         if fake.error:
             raise fake.error
