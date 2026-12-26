@@ -71,6 +71,12 @@ def test_stored_text_is_the_version_that_is_shown(regulation):
 def test_ai_act_includes_the_2026_amendment():
     dates = text_of("ai_act", "Article", "113")
     assert "2 December 2027" in dates and "2 August 2028" in dates
+    # The note that the model gets repeats the dates, so they must match the Article.
+    for language, article in (("en", dates), ("es", text_of("ai_act", "Article", "113", "es"))):
+        note = BY_KEY[language]["ai_act"].note
+        found = re.findall(r"\d+ (?:de )?[A-Za-z]+ (?:de )?20\d\d", note)
+        assert len(found) == 6
+        assert all(date in article for date in found)
 
 
 def test_corrections_are_included():
