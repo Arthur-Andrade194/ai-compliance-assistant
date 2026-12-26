@@ -6,6 +6,11 @@ DEFAULT_LANGUAGE = "en"
 TEXTS = {
     "en": {
         "title": "AI Compliance Assistant",
+        "headline": "Ask the regulation. Get the exact Article.",
+        "sample": "Example",
+        "new_chat": "New chat",
+        "notice": "For information only, not legal advice.",
+        "author": "Made by Arthur A. West",
         "introduction": (
             "Ask a question about EU digital regulation. Answers cite the exact Article, "
             "Recital or Annex and link to the official text."
@@ -40,6 +45,11 @@ TEXTS = {
     },
     "es": {
         "title": "Asistente de cumplimiento normativo con IA",
+        "headline": "Pregunta a la normativa. Obtén el artículo exacto.",
+        "sample": "Ejemplo",
+        "new_chat": "Nuevo chat",
+        "notice": "Solo a título informativo, no es asesoramiento jurídico.",
+        "author": "Creado por Arthur A. West",
         "introduction": (
             "Haz una pregunta sobre la normativa digital de la UE. Las respuestas citan el "
             "artículo, considerando o anexo exacto y enlazan al texto oficial."

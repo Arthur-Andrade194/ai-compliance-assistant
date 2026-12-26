@@ -1,0 +1,33 @@
+[server]
+# Serves the fonts and the logo in static/.
+enableStaticServing = true
+
+[client]
+# Hides Streamlit's own menu and Deploy button.
+toolbarMode = "minimal"
+
+# Palette: #5d866c green, #c2a68c tan, #e6d8c3 sand, #f5f5f0 cream.
+# Small text and links use darker greens, because #5d866c is too light to read there.
+[theme]
+base = "light"
+primaryColor = "#5d866c"
+backgroundColor = "#e6d8c3"
+secondaryBackgroundColor = "#f5f5f0"
+textColor = "#1f2e26"
+linkColor = "#33543f"
+borderColor = "#d0bda3"
+font = "'DM Sans', sans-serif"
+headingFont = "Manrope, sans-serif"
+baseRadius = "0.75rem"
+
+[[theme.fontFaces]]
+family = "DM Sans"
+url = "app/static/dm-sans.woff2"
+weight = "100 1000"
+style = "normal"
+
+[[theme.fontFaces]]
+family = "Manrope"
+url = "app/static/manrope.woff2"
+weight = "200 800"
+style = "normal"

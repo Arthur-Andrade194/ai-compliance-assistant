@@ -2,6 +2,8 @@
 
 An educational AI assistant for regulatory and compliance research. It answers questions about DORA, the GDPR, NIS2 and the EU AI Act, and links every citation to the official text. It works in English and Spanish.
 
+![The start screen of the app](docs/start-screen.png)
+
 ## Current functionality
 
 The app uses a Retrieval-Augmented Generation (RAG) pipeline:
@@ -19,6 +21,14 @@ The app opens in Spanish if the browser's language is Spanish, and in English ot
 The language decides which official texts are searched. The Spanish version uses the official Spanish editions, not a translation of the English ones, and cites them the Spanish way, such as RGPD artículo 33, apartado 1. Answers are written in the language of the question. Earlier answers in a chat keep their language when it changes.
 
 The interface texts are in `translations.py`.
+
+## Look
+
+- `.streamlit/config.toml` sets the colours and the fonts.
+- `static/style.css` holds the rest of the styling, and `interface.py` the example on the start screen.
+- The fonts, DM Sans and Manrope, are served by the app from `static/`, under the SIL Open Font License.
+
+Some styles depend on Streamlit's internal element names, so `requirements.txt` accepts only 1.69 patch releases. Check the page when moving to a newer version.
 
 ## Official sources
 
